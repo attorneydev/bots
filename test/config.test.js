@@ -1,0 +1,21 @@
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { loadConfig, NAME_RE, RUN_ID_RE, MODEL_RE } from '../lib/config.js';
+
+test('loadConfig defaults and overrides', () => {
+  const c = loadConfig({});
+  assert.equal(c.serverDir, '/srv/apps/bots-data/_server');
+  assert.equal(c.operatorClaudeMd, '/srv/apps/CLAUDE.md');
+  assert.equal(c.port, 8787);
+  assert.deepEqual(c.hosts, ['127.0.0.1:8787', 'localhost:8787']);
+  assert.equal(c.tsUser, null);
+  assert.ok(Object.isFrozen(c));
+  assert.equal(loadConfig({ PORT: '9000', BOTS_DATA: '/x/d' }).hosts[0], '127.0.0.1:9000');
+  assert.throws(() => loadConfig({ PORT: 'x' }));
+  assert.throws(() => loadConfig({ BOTS_MAX_PARALLEL: 'x' }));
+});
+test('regexes', () => {
+  assert.ok(NAME_RE.test('my-bot') && !NAME_RE.test('a') && !NAME_RE.test('Bad') && !NAME_RE.test('x-'));
+  assert.ok(RUN_ID_RE.test('20261205-101500-ab12') && !RUN_ID_RE.test('../x'));
+  assert.ok(MODEL_RE.test('claude-opus-4[1m]') && !MODEL_RE.test('-x') && !MODEL_RE.test('a b'));
+});
