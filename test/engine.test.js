@@ -202,7 +202,7 @@ test('pause refuses submit and drops waiting runs; pauseAll survives a new engin
   const e2 = mk({ tmp: t.tmp });
   assert.equal(e2.engine.submit('alpha', { prompt: 'x' }).reason, 'paused');
   e2.engine.unpauseAll();
-  assert.ok(e2.engine.submit('alpha', { prompt: 'x' }).ok === true || true);
+  assert.equal(e2.engine.submit('alpha', { prompt: 'x' }).ok, true);
   await t.idleDone(); await e2.idleDone();
 });
 
@@ -294,4 +294,92 @@ test('reload tolerates a missing home dir', () => {
   t.engine.reload();
   assert.deepEqual(t.engine.names(), []);
   assert.equal(t.engine.errors().length, 1);
+});
+
+test('stop of a queued run keeps the others queued, in order, and does not use breaker slots', async () => {
+  const t = mk({ bots: { alpha: { maxRunsPerHour: 6 }, beta: {} }, env: { BOTS_MAX_PARALLEL: '4' } });
+  const runs = [0, 1, 2, 3, 4].map(i => t.engine.submit('alpha', { trigger: 'schedule', prompt: 'p' + i }));
+  assert.ok(runs.every(r => r.ok));
+  await until(() => t.started.length === 1);
+  assert.deepEqual(t.engine.stop('alpha', runs[2].run.id), { ok: true });
+  assert.equal(t.status('alpha', runs[2].run.id), 'stopped');
+  for (const i of [1, 3, 4]) assert.equal(t.status('alpha', runs[i].run.id), 'queued');
+  for (const i of [1, 3, 4]) {
+    const n = t.started.length;
+    await t.finish(n - 1);
+    await until(() => t.started.length === n + 1);
+    assert.equal(t.status('alpha', runs[i].run.id), 'running');
+  }
+  assert.equal(t.engine.stop('alpha', runs[2].run.id).ok, false);
+  await t.idleDone();
+});
+
+test('a failing record save still frees the slot', async () => {
+  const t = mk({ env: { BOTS_MAX_PARALLEL: '1' } });
+  fs.rmSync(path.join(t.cfg.ctlDir, 'alpha'), { recursive: true }); // runner.start rejects
+  const a = t.engine.submit('alpha', { trigger: 'chat', prompt: 'x' });
+  const dir = path.join(t.cfg.serverDir, 'runs', 'alpha');
+  fs.chmodSync(dir, 0o500); // fail() cannot save
+  const seen = [];
+  const errs = [];
+  t.engine.subscribe('alpha', a.run.id, ev => seen.push(ev.type));
+  await wait(40);
+  fs.chmodSync(dir, 0o700);
+  const b = t.engine.submit('beta', { trigger: 'chat', prompt: 'y' });
+  await until(() => t.started.length === 1);
+  assert.ok(b.ok);
+  assert.deepEqual(seen, ['end']);
+  await t.idleDone();
+});
+
+test('recover respects pause: queued runs are stopped, interrupted runs are not resumed', async () => {
+  const t = mk();
+  const a = t.engine.submit('alpha', { trigger: 'schedule', prompt: 'p' });
+  const q = t.engine.submit('alpha', { trigger: 'schedule', prompt: 'q' });
+  await until(() => t.started.length === 1);
+  t.engine.close();
+  t.engine.pauseAll(); // drops the waiting run
+  const f = path.join(t.cfg.serverDir, 'runs', 'alpha', q.run.id + '.json');
+  const rec = JSON.parse(fs.readFileSync(f, 'utf8')); rec.status = 'queued'; fs.writeFileSync(f, JSON.stringify(rec));
+  const t2 = mk({ tmp: t.tmp });
+  t2.dead.add(t.started[0].unit);
+  await t2.engine.recover();
+  await wait(30);
+  assert.equal(t2.started.length, 0);
+  assert.equal(t2.engine.runView('alpha', q.run.id).status, 'stopped');
+  assert.equal(t2.engine.runView('alpha', a.run.id).status, 'interrupted');
+  assert.equal(t2.engine.runView('alpha', a.run.id).resumedBy, null);
+  assert.equal(t2.engine.bot('alpha').runs.length, 2);
+  assert.match(t2.engine.notifications({})[0].text, /paused/);
+});
+
+test('pauseAll drops waiting runs and pausedAll reflects it; adopted runs are kept', async () => {
+  const t = mk({ env: { BOTS_MAX_PARALLEL: '1' } });
+  t.engine.submit('alpha', { trigger: 'chat', prompt: 'busy' });
+  const w = t.engine.submit('beta', { trigger: 'chat', prompt: 'wait' });
+  await until(() => t.started.length === 1);
+  assert.equal(t.engine.pausedAll(), false);
+  t.engine.pauseAll();
+  assert.equal(t.engine.pausedAll(), true);
+  assert.equal(t.status('beta', w.run.id), 'stopped');
+  t.engine.unpauseAll();
+  assert.equal(t.engine.pausedAll(), false);
+  await t.idleDone();
+});
+
+test('recover links an existing unlinked resume child instead of creating another', async () => {
+  const t = mk();
+  const a = t.engine.submit('alpha', { trigger: 'schedule', prompt: 'p' });
+  await until(() => t.started.length === 1);
+  t.engine.close();
+  const t2 = mk({ tmp: t.tmp });
+  const child = path.join(t.cfg.serverDir, 'runs');
+  // simulate the crash: child record exists (queued), parent still running without resumedBy
+  const { createRunStore } = await import('../lib/runs.js');
+  const c = createRunStore(child).create({ bot: 'alpha', trigger: 'resume', prompt: 'r', sessionId: a.run.sessionId, resume: true, parentId: a.run.id, resumes: 1 });
+  t2.dead.add(t.started[0].unit);
+  await t2.engine.recover();
+  await until(() => t2.started.length === 1); // the child itself is re-enqueued
+  assert.equal(t2.engine.bot('alpha').runs.length, 2);
+  assert.equal(t2.engine.runView('alpha', a.run.id).resumedBy, c.id);
 });

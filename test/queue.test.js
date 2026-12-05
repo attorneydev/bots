@@ -87,3 +87,21 @@ test('drop returns waiting runs of that bot only', () => {
   assert.deepEqual(q.drop('a'), ['a2', 'a3']);
   assert.deepEqual(q.snapshot().waiting, { b: 1 });
 });
+
+test('remove takes one waiting run out without touching the breaker or the order', () => {
+  const { q, started } = mk(4);
+  const a = bot('a', { maxRunsPerHour: 6 });
+  const runs = [0, 1, 2, 3, 4].map((i) => ({ id: `r${i}` }));
+  for (const r of runs) assert.deepEqual(q.enqueue(r, a), { ok: true });
+  assert.equal(q.remove('r2'), true);
+  assert.equal(q.remove('r2'), false);
+  for (const id of ['r1', 'r3', 'r4']) { q.done('a'); assert.equal(started.at(-1).id, id); }
+});
+
+test('drop keeps runs the predicate protects', () => {
+  const { q } = mk(1);
+  q.enqueue('x', bot('x'));
+  q.enqueue('a1', bot('a')); q.enqueue('a2', bot('a'));
+  assert.deepEqual(q.drop('a', (r) => r === 'a1'), ['a2']);
+  assert.deepEqual(q.snapshot().waiting, { a: 1 });
+});
