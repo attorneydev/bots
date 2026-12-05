@@ -1,0 +1,153 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import { execFile } from 'node:child_process';
+import { handleCtl, createCtlServer, createNotifyLimiter } from '../lib/ctl.js';
+
+const NOW = new Date('2026-12-05T10:00:00Z');
+function mkCtx(opts = {}) {
+  const dyn = new Map();
+  const sent = [];
+  return {
+    definition: () => opts.definition || [],
+    dynamic: { get: b => dyn.get(b) || [], set: (b, l) => dyn.set(b, l) },
+    notify: (b, t) => sent.push([b, t]),
+    notifyLimiter: createNotifyLimiter({ now: () => NOW.getTime() }),
+    now: () => NOW,
+    tz: 'UTC',
+    sent,
+  };
+}
+const add = (ctx, bot, o = {}) =>
+  handleCtl(bot, { cmd: 'schedule', args: ['add'], data: { freq: 'daily', time: '08:30', prompt: 'hi', ...o } }, ctx);
+
+test('handleCtl round trip: add, list, update, remove', () => {
+  const ctx = mkCtx({ definition: [{ freq: 'daily', hour: 7, minute: 0, day: null, prompt: 'def' }] });
+  const r = add(ctx, 'a');
+  assert.equal(r.ok, true);
+  assert.match(r.id, /^[0-9a-f]{8}$/);
+  let l = handleCtl('a', { cmd: 'schedule', args: ['list'], data: {} }, ctx);
+  assert.equal(l.schedules.length, 2);
+  assert.equal(l.schedules[0].source, 'definition');
+  assert.equal(l.schedules[0].id, null);
+  assert.equal(l.schedules[1].source, 'bot');
+  assert.equal(l.schedules[1].id, r.id);
+  assert.equal(l.schedules[1].next, '2026-12-06T08:30:00.000Z');
+  const u = handleCtl('a', { cmd: 'schedule', args: ['update', r.id], data: { time: '09:15' } }, ctx);
+  assert.equal(u.ok, true);
+  l = handleCtl('a', { cmd: 'schedule', args: ['list'], data: {} }, ctx);
+  assert.equal(l.schedules[1].hour, 9);
+  assert.equal(l.schedules[1].minute, 15);
+  assert.equal(l.schedules[1].prompt, 'hi');
+  assert.equal(handleCtl('a', { cmd: 'schedule', args: ['remove', r.id], data: {} }, ctx).ok, true);
+  assert.equal(handleCtl('a', { cmd: 'schedule', args: ['list'], data: {} }, ctx).schedules.length, 1);
+});
+
+test('ctl rejects editing definition schedules and other bots\' ids', () => {
+  const ctx = mkCtx({ definition: [{ freq: 'daily', hour: 7, minute: 0, day: null, prompt: 'def' }] });
+  const idB = add(ctx, 'b').id;
+  for (const cmd of ['remove', 'update']) {
+    assert.deepEqual(handleCtl('a', { cmd: 'schedule', args: [cmd, idB], data: { time: '10:00' } }, ctx), { ok: false, error: 'not found' });
+    assert.deepEqual(handleCtl('a', { cmd: 'schedule', args: [cmd, 'null'], data: {} }, ctx), { ok: false, error: 'not found' });
+  }
+  assert.equal(ctx.dynamic.get('b').length, 1);
+});
+
+test('ctl rejects schedule spam, bad entries, unknown commands, notify spam', () => {
+  const ctx = mkCtx();
+  for (let i = 0; i < 10; i++) assert.equal(add(ctx, 'a').ok, true);
+  assert.equal(add(ctx, 'a').ok, false);
+  const bad = add(mkCtx(), 'a', { time: '99:99' });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /time/);
+  assert.deepEqual(handleCtl('a', { cmd: 'rm', args: [], data: {} }, ctx), { ok: false, error: 'unknown command' });
+  assert.equal(handleCtl('a', { cmd: 'notify', args: [], data: { text: '' } }, ctx).ok, false);
+  assert.equal(handleCtl('a', { cmd: 'notify', args: [], data: { text: 'x'.repeat(501) } }, ctx).ok, false);
+  for (let i = 0; i < 10; i++) assert.equal(handleCtl('a', { cmd: 'notify', args: [], data: { text: 'hi' } }, ctx).ok, true);
+  assert.deepEqual(handleCtl('a', { cmd: 'notify', args: [], data: { text: 'hi' } }, ctx), { ok: false, error: 'rate limited' });
+  assert.equal(handleCtl('b', { cmd: 'notify', args: [], data: { text: 'hi' } }, ctx).ok, true);
+  assert.equal(ctx.sent.length, 11);
+});
+
+function tmpCtl(names) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctl-'));
+  const cfg = { ctlDir: dir };
+  for (const n of names) fs.mkdirSync(path.join(dir, n));
+  return { dir, cfg, sock: n => path.join(dir, n, 'bots.sock') };
+}
+function ask(sock, payload, { end = true } = {}) {
+  return new Promise(resolve => {
+    let buf = '';
+    const c = net.connect(sock);
+    c.on('error', () => {});
+    c.on('data', d => { buf += d; });
+    c.on('close', () => resolve(buf.trim() ? JSON.parse(buf) : null));
+    c.write(payload + (end ? '\n' : ''));
+  });
+}
+const listening = async srv => { await srv.ready(); };
+
+test('ctl rejects garbage and huge lines; server keeps answering', async () => {
+  const t = tmpCtl(['a']);
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: () => ({ ok: true }) });
+  await listening(srv);
+  try {
+    assert.deepEqual(await ask(t.sock('a'), 'not json'), { ok: false, error: 'bad request' });
+    assert.deepEqual(await ask(t.sock('a'), 'x'.repeat(1 << 20), { end: false }), { ok: false, error: 'bad request' });
+    assert.deepEqual(await ask(t.sock('a'), '{"cmd":"notify","args":[],"data":{}}'), { ok: true });
+  } finally { await srv.close(); }
+});
+
+test('socket identity comes from the path', async () => {
+  const t = tmpCtl(['a', 'b']);
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a', 'b'], handle: (bot) => ({ ok: true, bot }) });
+  await listening(srv);
+  try {
+    const r = await ask(t.sock('a'), JSON.stringify({ cmd: 'x', args: [], data: { bot: 'b' }, bot: 'b' }));
+    assert.equal(r.bot, 'a');
+    assert.equal((await ask(t.sock('b'), '{"cmd":"x"}')).bot, 'b');
+  } finally { await srv.close(); }
+});
+
+test('socket mode 0660, umask restored, missing dir skipped, sync adds/removes', async () => {
+  const t = tmpCtl(['a', 'b']);
+  const before = process.umask(0o022); process.umask(before);
+  fs.writeFileSync(t.sock('a'), 'stale');
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a', 'nodir'], handle: () => ({ ok: true }) });
+  const after = process.umask(0o022); process.umask(after);
+  assert.equal(after, before);
+  await listening(srv);
+  try {
+    assert.equal(fs.statSync(t.sock('a')).mode & 0o777, 0o660);
+    assert.equal(fs.existsSync(path.join(t.dir, 'nodir')), false);
+    srv.sync(['b']);
+    await srv.ready();
+    assert.equal(fs.existsSync(t.sock('b')), true);
+    assert.equal(fs.existsSync(t.sock('a')), false);
+  } finally { await srv.close(); }
+});
+
+test('bots CLI: schedule list over BOTS_SOCK', async () => {
+  const t = tmpCtl(['a']);
+  const ctx = mkCtx();
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: (bot, req) => handleCtl(bot, req, ctx) });
+  await listening(srv);
+  const run = args => new Promise(resolve => execFile('node', ['opt/bin/bots', ...args],
+    { env: { ...process.env, BOTS_SOCK: t.sock('a') } }, (err, stdout) => resolve({ code: err ? err.code : 0, out: stdout })));
+  try {
+    let r = await run(['schedule', 'list']);
+    assert.equal(r.code, 0);
+    assert.deepEqual(JSON.parse(r.out), { ok: true, schedules: [] });
+    r = await run(['schedule', 'add', '--freq', 'weekly', '--day', '1', '--time', '08:00', '--prompt', 'go']);
+    assert.equal(r.code, 0);
+    assert.equal(ctx.dynamic.get('a')[0].day, 1);
+    r = await run(['schedule', 'remove', 'deadbeef']);
+    assert.equal(r.code, 1);
+    r = await run(['notify', 'hello']);
+    assert.equal(r.code, 0);
+    assert.deepEqual(ctx.sent, [['a', 'hello']]);
+  } finally { await srv.close(); }
+});
