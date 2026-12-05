@@ -1,0 +1,179 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createHttpServer, checkRequest } from '../lib/http.js';
+import { createRunStore } from '../lib/runs.js';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bots-http-'));
+const pub = path.join(tmp, 'public');
+fs.mkdirSync(pub);
+fs.writeFileSync(path.join(pub, 'index.html'), '<h1>hi</h1>');
+fs.writeFileSync(path.join(tmp, 'secret.txt'), 'nope');
+
+const store = createRunStore(path.join(tmp, 'runs'));
+const done = store.create({ bot: 'news', trigger: 'chat', prompt: 'hello' });
+Object.assign(done, { status: 'done', unit: 'bots-run-x', resultText: 'ok' });
+store.save(done);
+fs.writeFileSync(store.paths('news', done.id).stream,
+  JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'hi' }] } }) + '\n');
+const live = store.create({ bot: 'news', trigger: 'chat', prompt: 'live' });
+Object.assign(live, { status: 'running' });
+store.save(live);
+
+let port, srv, cfg;
+const subs = new Set();
+const calls = [];
+const engine = {
+  names: () => ['news'],
+  bots: () => [{ name: 'news' }],
+  errors: () => [],
+  bot: n => (n === 'news' ? { bot: { name: 'news' }, schedules: [], runs: [] } : null),
+  runView: (b, id) => { const r = store.get(b, id); if (!r) return null; const { unit, ...v } = r; return v; },
+  events: () => [{ type: 'text', text: 'hi' }],
+  subscribe(b, id, fn) {
+    const r = engine.runView(b, id);
+    if (!r) return null;
+    if (r.status !== 'running') { fn({ type: 'end', run: r }); return () => {}; }
+    subs.add(fn);
+    return () => subs.delete(fn);
+  },
+  submit(name, o) {
+    calls.push(o);
+    if (o.prompt === 'paused') return { ok: false, reason: 'paused' };
+    if (o.prompt === 'badreply') return { ok: false, reason: 'bad_reply' };
+    return { ok: true, run: { id: 'r1' } };
+  },
+  stop: (b, id) => (id === live.id ? { ok: true } : { ok: false, reason: 'unknown_run' }),
+  pause: n => calls.push(['pause', n]), unpause: () => {}, pauseAll: () => calls.push(['pauseAll']), unpauseAll: () => {},
+  notifications: ({ limit }) => [{ bot: 'news', text: 'n', at: String(limit) }],
+};
+
+before(async () => {
+  cfg = { hosts: ['127.0.0.1:8787'], tsUser: null, tz: 'UTC', serverDir: tmp };
+  srv = createHttpServer({ engine, cfg, publicDir: pub, store });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  port = srv.address().port;
+});
+after(() => { srv.closeAllConnections?.(); srv.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+const GOOD = { host: '127.0.0.1:8787' };
+const POST = { ...GOOD, 'content-type': 'application/json', origin: 'http://127.0.0.1:8787' };
+function req(method, p, headers = GOOD, body) {
+  return new Promise((resolve, reject) => {
+    const r = http.request({ port, host: '127.0.0.1', method, path: p, headers }, res => {
+      let s = '';
+      res.on('data', c => { s += c; });
+      res.on('end', () => resolve({ status: res.statusCode, text: s, json: () => JSON.parse(s) }));
+    });
+    r.on('error', reject);
+    r.end(body);
+  });
+}
+const post = (p, obj, headers = POST) => req('POST', p, headers, typeof obj === 'string' ? obj : JSON.stringify(obj));
+
+test('GET with right Host works; wrong Host is 421', async () => {
+  assert.equal((await req('GET', '/api/state')).status, 200);
+  assert.equal((await req('GET', '/api/state', { host: 'evil.com' })).status, 421);
+});
+
+test('state: paused is a boolean', async () => {
+  fs.writeFileSync(path.join(tmp, 'paused.json'), '{"all":true,"bots":[]}');
+  const j = (await req('GET', '/api/state')).json();
+  assert.equal(j.paused, true);
+  assert.equal(j.tz, 'UTC');
+  fs.rmSync(path.join(tmp, 'paused.json'));
+  assert.equal((await req('GET', '/api/state')).json().paused, false);
+});
+
+test('POST CSRF checks', async () => {
+  assert.equal((await req('POST', '/api/pause', GOOD, '{}')).status, 415);
+  assert.equal((await post('/api/pause', '{}', { ...POST, 'content-type': 'application/x-www-form-urlencoded' })).status, 415);
+  assert.equal((await post('/api/pause', '{}', { ...POST, origin: 'http://evil.com' })).status, 403);
+  const { origin, ...noOrigin } = POST;
+  assert.equal((await post('/api/pause', '{}', noOrigin)).status, 403);
+  assert.equal((await post('/api/pause', '{}', { ...POST, 'content-type': 'application/json; charset=utf-8' })).status, 200);
+});
+
+test('tsUser header required when configured', () => {
+  const c = { hosts: ['h'], tsUser: 'me@x' };
+  assert.equal(checkRequest({ method: 'GET', headers: { host: 'h' } }, c).status, 403);
+  assert.equal(checkRequest({ method: 'GET', headers: { host: 'h', 'tailscale-user-login': 'me@x' } }, c), null);
+});
+
+test('body limits and shape', async () => {
+  assert.equal((await post('/api/bots/news/messages', 'x'.repeat(70000))).status, 413);
+  assert.equal((await post('/api/bots/news/messages', '[1]')).status, 400);
+  assert.equal((await post('/api/bots/news/messages', '{bad')).status, 400);
+});
+
+test('messages', async () => {
+  const ok = await post('/api/bots/news/messages', { text: 'hi', replyTo: 'x', newSession: true });
+  assert.equal(ok.status, 202);
+  assert.equal(ok.json().run.id, 'r1');
+  assert.equal(calls.at(-1).trigger, 'chat');
+  const p = await post('/api/bots/news/messages', { text: 'paused' });
+  assert.equal(p.status, 409);
+  assert.equal(p.json().error, 'paused');
+  assert.equal((await post('/api/bots/news/messages', { text: 'badreply' })).status, 400);
+  assert.equal((await post('/api/bots/news/messages', { text: 'x'.repeat(20001) })).status, 400);
+  assert.equal((await post('/api/bots/news/messages', { text: '  ' })).status, 400);
+  assert.equal((await post('/api/bots/news/messages', { text: 'hi', newSession: 'yes' })).status, 400);
+  assert.equal((await post('/api/bots/nope/messages', { text: 'hi' })).status, 404);
+});
+
+test('pause, bots, runs list, notifications, stop', async () => {
+  assert.equal((await post('/api/bots/news/pause', {})).status, 200);
+  assert.equal((await post('/api/bots/nope/pause', {})).status, 404);
+  assert.equal((await req('GET', '/api/bots/nope')).status, 404);
+  assert.equal((await req('GET', '/api/bots/news')).status, 200);
+  const list = (await req('GET', '/api/bots/news/runs?limit=5')).json();
+  assert.equal(list.length, 2);
+  assert.ok(list.every(r => !('unit' in r)));
+  assert.equal((await req('GET', '/api/bots/news/runs?limit=0')).status, 400);
+  assert.equal((await req('GET', '/api/bots/news/runs?before=zzz')).status, 400);
+  assert.equal((await req('GET', '/api/notifications?limit=3')).json()[0].at, '3');
+  assert.equal((await post(`/api/runs/news/${live.id}/stop`, {})).status, 200);
+  assert.equal((await post(`/api/runs/news/${done.id}/stop`, {})).status, 404);
+});
+
+test('run detail; id traversal is 404', async () => {
+  const d = (await req('GET', `/api/runs/news/${done.id}`)).json();
+  assert.equal(d.run.id, done.id);
+  assert.ok(!('unit' in d.run));
+  assert.equal(d.events.length, 1);
+  assert.equal((await req('GET', '/api/runs/news/..%2F..%2Fx')).status, 404);
+  assert.equal((await req('GET', '/api/runs/..%2Fnews/x')).status, 404);
+});
+
+test('SSE replays events and ends for a finished run', async () => {
+  const r = await req('GET', `/api/runs/news/${done.id}/events`);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /^data: {"type":"text","text":"hi"}\n\nevent: end\ndata: {.*"status":"done"/);
+  assert.ok(!r.text.includes('bots-run-x'));
+});
+
+test('SSE live: replays existing, then new lines, no duplicates', async () => {
+  const f = store.paths('news', live.id).stream;
+  const line = t => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: t }] } }) + '\n';
+  fs.writeFileSync(f, line('one'));
+  const p = req('GET', `/api/runs/news/${live.id}/events`);
+  await new Promise(r => setTimeout(r, 100));
+  fs.appendFileSync(f, line('two'));
+  for (const fn of subs) fn({ type: 'text', text: 'two' });
+  fs.appendFileSync(f, line('three'));
+  for (const fn of subs) fn({ type: 'end', run: { id: live.id, status: 'done' } });
+  const r = await p;
+  const texts = [...r.text.matchAll(/"text":"(\w+)"/g)].map(m => m[1]);
+  assert.deepEqual(texts, ['one', 'two', 'three']);
+  assert.match(r.text, /event: end\ndata: {"id"/);
+});
+
+test('static files and traversal guard', async () => {
+  assert.equal((await req('GET', '/')).status, 200);
+  assert.equal((await req('GET', '/..%2Fsecret.txt')).status, 404);
+  assert.equal((await req('GET', '/../secret.txt')).status, 404);
+  assert.equal((await req('GET', '/%zz')).status, 404);
+});

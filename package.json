@@ -1,1 +1,1 @@
-{ "name": "bots", "private": true, "type": "module", "scripts": { "start": "node server.js", "test": "node --test" } }
+{ "name": "bots", "private": true, "type": "module", "scripts": { "start": "node server.js", "test": "node --test 'test/*.test.js'" } }
