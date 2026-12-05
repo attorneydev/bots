@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseBot, loadBots, BotDefError } from '../lib/botdef.js';
+
+test('parseBot defaults', () => {
+  const b = parseBot('news', { description: 'x' });
+  assert.equal(b.preset, 'research');
+  assert.equal(b.model, 'sonnet');
+  assert.equal(b.effort, 'medium');
+  assert.equal(b.timeoutMin, 30);
+  assert.equal(b.maxRunsPerHour, 6);
+  assert.deepEqual(b.schedule, []);
+  assert.equal(b.fallbackModel, null);
+  assert.equal(b.priority, false);
+});
+
+test('parseBot rejects', () => {
+  const ok = { description: 'x' };
+  const bad = [
+    ['news', {}],
+    ['news', { ...ok, preset: 'browser' }],
+    ['news', { ...ok, preset: 'assistant' }],
+    ['news', { ...ok, model: '--x' }],
+    ['news', { ...ok, fallbackModel: 'haiku,--x' }],
+    ['news', { ...ok, timeoutMin: 0 }],
+    ['news', { ...ok, timeoutMin: 121 }],
+    ['news', { ...ok, schedule: Array(21).fill({ freq: 'hourly', time: '00:05', prompt: 'p' }) }],
+    ['Bad', ok], ['a', ok], ['-x', ok], ['x-', ok], ['_x', ok], ['a'.repeat(25), ok],
+  ];
+  for (const [n, o] of bad) assert.throws(() => parseBot(n, o), BotDefError, JSON.stringify([n, o]).slice(0, 80));
+  assert.throws(() => parseBot('news', {}), e => e.field === 'description');
+});
+
+test('loadBots skips non-bot dirs and reports invalid bots', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'botdef-'));
+  fs.mkdirSync(path.join(d, 'ok'));
+  fs.writeFileSync(path.join(d, 'ok', 'bot.json'), JSON.stringify({ description: 'fine' }));
+  fs.writeFileSync(path.join(d, 'ok', 'CLAUDE.md'), 'be nice');
+  fs.mkdirSync(path.join(d, 'bad'));
+  fs.writeFileSync(path.join(d, 'bad', 'bot.json'), '{}');
+  fs.mkdirSync(path.join(d, '_trash'));
+  fs.mkdirSync(path.join(d, '.git'));
+  fs.writeFileSync(path.join(d, '_common.md'), 'x');
+  const { bots, errors } = loadBots(d);
+  assert.deepEqual([...bots.keys()], ['ok']);
+  assert.equal(bots.get('ok').instructions, 'be nice');
+  assert.deepEqual(errors.map(e => e.name), ['bad']);
+});
