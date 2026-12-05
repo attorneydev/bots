@@ -177,17 +177,39 @@ test('adopt re-reads the stream from offset 0', async () => {
   assert.equal(t.counter.finishes, 1);
 });
 
-test('onEvent throwing during finalize still gives exactly one onFinish', async () => {
-  const t = setup({ active: [], onStart: f => fs.appendFileSync(f, RESULT), onEvent: () => { throw new Error('consumer bug'); } });
+test('onEvent throwing on one event does not lose later events or the result', async () => {
+  const t = setup({ active: [], onStart: f => fs.appendFileSync(f, TEXT + RESULT), onEvent: (r, ev) => { if (ev.type === 'text') throw new Error('consumer bug'); } });
   const orig = console.error; console.error = () => {};
   try {
     await t.runner.start(t.run, bot, 'c');
     const r = await t.done;
+    assert.equal(r.status, 'done');
+    assert.equal(r.resultText, 'all done');
+    assert.equal(t.counter.finishes, 1);
+  } finally { console.error = orig; }
+});
+
+test('store.save failing in finalize still gives exactly one onFinish', async () => {
+  const t = setup({ active: [], onStart: f => fs.appendFileSync(f, RESULT) });
+  const orig = console.error; console.error = () => {};
+  try {
+    await t.runner.start(t.run, bot, 'c');
+    t.store.save = () => { throw new Error('disk full'); };
+    await t.done;
     await settle(40);
     assert.equal(t.counter.finishes, 1);
-    assert.ok(r.endedAt);
-    assert.equal(t.store.get(bot.name, t.run.id).status, r.status);
   } finally { console.error = orig; }
+});
+
+test('exec rejecting on systemd-run -> error, one onFinish, not watched', async () => {
+  const t = setup();
+  const runner = createRunner({ cfg: t.cfg, store: t.store, exec: async () => { throw new Error('spawn died'); },
+    onEvent() {}, onFinish: () => { t.counter.finishes++; }, pollMs: 5, checkMs: 5 });
+  await runner.start(t.run, bot, 'c');
+  assert.equal(t.run.status, 'error');
+  assert.match(t.run.error, /spawn died/);
+  assert.equal(t.counter.finishes, 1);
+  assert.deepEqual(runner.watching(), []);
 });
 
 test('systemctl spawn failure (code -1) does not finalize a live run', async () => {
