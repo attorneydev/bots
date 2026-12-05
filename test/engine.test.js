@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadConfig } from '../lib/config.js';
+import { createRunStore } from "../lib/runs.js";
 import { createEngine } from '../lib/engine.js';
 
 const line = o => JSON.stringify(o) + '\n';
@@ -390,4 +391,25 @@ test('a bot-added schedule is shown with source "bot"', () => {
   fs.writeFileSync(path.join(t.cfg.serverDir, 'schedules', 'alpha.json'), JSON.stringify([{ id: 's1', ...parseEntry({ freq: 'daily', time: '09:00', prompt: 'x' }) }]));
   const e = t.engine.bot('alpha').schedules.find(s => s.id === 's1');
   assert.equal(e.source, 'bot');
+});
+
+test('recover re-enqueues queued runs oldest first, not in readdir order', async () => {
+  const t = mk();
+  const store = createRunStore(path.join(t.cfg.serverDir, 'runs'));
+  const a = store.create({ bot: 'alpha', trigger: 'chat', prompt: 'A', sessionId: 'sess-a', resume: false });
+  const b = store.create({ bot: 'alpha', trigger: 'chat', prompt: 'B', sessionId: 'sess-a', resume: true });
+  // make b sort first by id and (on tmpfs) list first, but be newer
+  const [lo, hi] = [a.id, b.id].sort();
+  for (const r of [a, b]) fs.rmSync(store.paths('alpha', r.id).record);
+  const rec = (r, id, createdAt) => {
+    store.save({ ...r, id, createdAt });
+    fs.renameSync(store.paths('alpha', r.id).prompt, store.paths('alpha', id).prompt);
+  };
+  rec(a, hi, '2026-01-01T00:00:00.000Z');
+  rec(b, lo, '2026-01-01T00:00:01.000Z');
+  const t2 = mk({ tmp: t.tmp });
+  await t2.engine.recover();
+  await until(() => t2.started.length >= 1);
+  assert.equal(t2.started[0].args.includes('--resume'), false, 'run a (--session-id) starts first');
+  await t2.idleDone();
 });

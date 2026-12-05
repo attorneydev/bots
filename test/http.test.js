@@ -226,3 +226,17 @@ test('SSE client disconnect unsubscribes', async () => {
   for (let i = 0; i < 50 && subs.size; i++) await new Promise(x => setTimeout(x, 20));
   assert.equal(subs.size, 0);
 });
+
+test('malformed request line gets 400 and does not kill the server', async () => {
+  const net = await import('node:net');
+  const raw = await new Promise((resolve, reject) => {
+    const s = net.connect(port, '127.0.0.1', () => s.write('GET http://[ HTTP/1.1\r\nHost: 127.0.0.1:8787\r\n\r\n'));
+    let d = '';
+    s.on('data', c => { d += c; });
+    s.on('close', () => resolve(d));
+    s.on('error', reject);
+    setTimeout(() => s.destroy(), 500);
+  });
+  assert.match(raw, /^HTTP\/1\.1 400/);
+  assert.equal((await req('GET', '/')).status, 200);
+});

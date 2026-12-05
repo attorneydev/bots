@@ -227,3 +227,28 @@ test('systemctl spawn failure (code -1) does not finalize a live run', async () 
   await settle(80);
   assert.ok(base.finished >= 4);
 });
+
+test('stop() during the systemd-run window stops the unit once it exists', async () => {
+  const t = setup();
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const calls = [];
+  const runner = createRunner({
+    cfg: t.cfg, store: t.store, onEvent() {}, onFinish() {}, pollMs: 5, checkMs: 10, stopGraceMs: 20,
+    exec: async (cmd, args) => {
+      calls.push([cmd, ...args]);
+      if (args[0] === 'systemd-run') { await gate; return { code: 0, stdout: '', stderr: '' }; }
+      if (args[0] === 'is-active') return { code: 0, stdout: calls.some(c => c[2] === 'stop') ? 'inactive\n' : 'active\n', stderr: '' };
+      return { code: 0, stdout: '', stderr: '' };
+    },
+  });
+  const p = runner.start(t.run, bot, 'c');
+  await settle(20);
+  await runner.stop(t.run); // unit doesn't exist yet
+  release();
+  await p;
+  await settle(20);
+  const iRun = calls.findIndex(c => c[1] === 'systemd-run');
+  assert.ok(calls.findIndex((c, i) => i > iRun && c[2] === 'stop') > iRun, 'systemctl stop issued after start');
+  assert.equal(calls.filter(c => c[2] === 'stop').length, 2);
+});

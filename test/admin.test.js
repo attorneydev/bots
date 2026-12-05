@@ -135,3 +135,10 @@ test('buildDef rejects bad preset; purgeMode finish', () => {
   assert.equal(purgeMode({ ...cfg, home }, 'a1', db), 'finish');
   assert.throws(() => purgeMode({ ...cfg, home }, 'zz', db), /not trashed/);
 });
+
+test('purgeMode refuses a live bot even if a stale _trash copy exists', () => {
+  const home = tmp();
+  fs.mkdirSync(path.join(home, '_trash', 'a1'), { recursive: true });
+  fs.mkdirSync(path.join(home, 'a1'));
+  assert.throws(() => purgeMode({ ...cfg, home }, 'a1', '/nonexistent'), /not trashed/);
+});
