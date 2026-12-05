@@ -1,0 +1,5 @@
+{
+  "permissions": { "deny": ["Bash(rm:*)", "Read(/srv/apps/bots-secrets/**)"] },
+  "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "/opt/bots/spike/s3/guard.sh" } ] } ] },
+  "autoMemoryDirectory": "/srv/apps/bots-data/spike/memory"
+}
