@@ -28,7 +28,16 @@ test('lastDue finds the latest missed run', () => {
 test('lastDue looks back at most 7 days', () => {
   const now = new Date('2026-12-05T10:00:00Z');
   const d = lastDue({ freq: 'weekly', day: 3, hour: 9, minute: 0 }, new Date('2026-11-01T00:00:00Z'), now, AMS);
-  assert.ok(d === null || d >= new Date(now - 7 * 864e5));
+  assert.equal(d.toISOString(), '2026-12-02T08:00:00.000Z');
+  // Nov 25 is outside the 7-day window, Dec 25 is in the future
+  assert.equal(lastDue({ freq: 'monthly', day: 25, hour: 9, minute: 0 }, new Date('2026-11-01T00:00:00Z'), now, AMS), null);
+});
+test('autumn DST: a repeated wall-clock time fires once', () => {
+  const t = { freq: 'daily', hour: 2, minute: 30 };
+  const first = nextRun(t, new Date('2026-10-24T12:00:00Z'), AMS);
+  assert.equal(first, '2026-10-25T00:30:00.000Z');
+  assert.equal(nextRun(t, new Date(first), AMS), '2026-10-26T01:30:00.000Z');
+  assert.equal(lastDue(t, new Date(first), new Date('2026-10-25T10:00:00Z'), AMS), null);
 });
 test('parseEntry rejects bad input', () => {
   const ok = { freq: 'daily', time: '09:00', prompt: 'hi' };
