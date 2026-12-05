@@ -15,8 +15,9 @@ test('policy has the S3 excludes and no secrets read', () => {
   assert.ok(r.permissions.deny.includes('Read(//srv/apps/bots-data/_server/**)'));
   assert.equal(r.permissions.defaultMode, 'dontAsk');
   assert.equal(r.autoMemoryDirectory, '/srv/apps/bots-data/news/memory');
-  assert.equal(r.hooks.PreToolUse[0].hooks[0].command, cfg.guard);
+  assert.equal(r.hooks.PreToolUse[0].hooks[0].command, cfg.guard + ' --research');
   const o = policyFor(parseBot('ops1', { description: 'x', preset: 'ops' }), cfg);
+  assert.equal(o.hooks.PreToolUse[0].hooks[0].command, cfg.guard);
   assert.ok(o.permissions.allow.includes('Bash'));
 });
 

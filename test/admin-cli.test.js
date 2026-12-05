@@ -8,11 +8,11 @@ import { spawnSync } from 'node:child_process';
 const bin = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'bots-admin');
 
 // Stub sudo: logs argv; for `find` optionally prints a leftover path. Never touches the system.
-function setup(findOut) {
+function setup(findOut, findSh) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-'));
   const log = path.join(d, 'log');
   const stub = path.join(d, 'sudo');
-  fs.writeFileSync(stub, `#!/bin/sh\necho "$@" >> ${log}\n${findOut ? '[ "$1" = find ] && echo leftover\n' : ''}exit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(stub, `#!/bin/sh\necho "$@" >> ${log}\n${findOut ? '[ "$1" = find ] && echo leftover\n' : ''}${findSh ? `[ "$1" = find ] && { ${findSh}; }\n` : ''}exit 0\n`, { mode: 0o755 });
   const home = path.join(d, 'home'), data = path.join(d, 'data');
   fs.mkdirSync(path.join(home, '_trash', 'a1'), { recursive: true });
   const userdb = path.join(d, 'users');
@@ -38,6 +38,32 @@ test('retry after the find gate runs only find then userdel', () => {
   const r = run(t.env, 'purge', 'a1', '--yes');
   assert.equal(r.status, 0, r.stderr);
   assert.equal(logged(t.log).trim().split('\n').map(l => l.split(' ')[0]).join(','), 'find,userdel');
+});
+
+const noTrash = (t) => fs.rmSync(path.join(t.home, '_trash'), { recursive: true });
+
+test('find exit 1 with only Permission denied stderr and no stdout still runs userdel', () => {
+  const t = setup(false, 'echo "find: /tmp/x/y: Permission denied" >&2; exit 1');
+  noTrash(t);
+  const r = run(t.env, 'purge', 'a1', '--yes');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(logged(t.log).includes('userdel'));
+});
+
+test('find exit 1 with other stderr blocks userdel', () => {
+  const t = setup(false, 'echo "find: /tmp/x: Permission denied" >&2; echo "find: /tmp/y: No such file or directory" >&2; exit 1');
+  noTrash(t);
+  const r = run(t.env, 'purge', 'a1', '--yes');
+  assert.equal(r.status, 1);
+  assert.ok(!logged(t.log).includes('userdel'));
+});
+
+test('find with stdout blocks userdel even when stderr is only Permission denied', () => {
+  const t = setup(false, 'echo /tmp/mine; echo "find: /tmp/x: Permission denied" >&2; exit 1');
+  noTrash(t);
+  const r = run(t.env, 'purge', 'a1', '--yes');
+  assert.equal(r.status, 1);
+  assert.ok(!logged(t.log).includes('userdel'));
 });
 
 test('create with bad preset runs no privileged step', () => {
