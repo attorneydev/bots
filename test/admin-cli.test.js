@@ -47,7 +47,22 @@ test('find exit 1 with only Permission denied stderr and no stdout still runs us
   noTrash(t);
   const r = run(t.env, 'purge', 'a1', '--yes');
   assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /Permission denied/); // tolerated lines are shown
   assert.ok(logged(t.log).includes('userdel'));
+});
+
+test('find stderr with trailing text after Permission denied is not tolerated', () => {
+  const t = setup(false, 'echo "find: /tmp/x: Permission denied (weird)" >&2; exit 1');
+  noTrash(t);
+  assert.equal(run(t.env, 'purge', 'a1', '--yes').status, 1);
+  assert.ok(!logged(t.log).includes('userdel'));
+});
+
+test('find runs with LC_ALL=C', () => {
+  const t = setup(false, 'echo "LC=$LC_ALL" >> "$0.lc"');
+  noTrash(t);
+  run({ ...t.env, LC_ALL: 'tr_TR.UTF-8' }, 'purge', 'a1', '--yes');
+  assert.match(fs.readFileSync(path.join(path.dirname(t.log), 'sudo.lc'), 'utf8'), /LC=C/);
 });
 
 test('find exit 1 with other stderr blocks userdel', () => {

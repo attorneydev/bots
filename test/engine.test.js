@@ -1,3 +1,4 @@
+import { parseEntry } from '../lib/schedule.js';
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -382,4 +383,11 @@ test('recover links an existing unlinked resume child instead of creating anothe
   await until(() => t2.started.length === 1); // the child itself is re-enqueued
   assert.equal(t2.engine.bot('alpha').runs.length, 2);
   assert.equal(t2.engine.runView('alpha', a.run.id).resumedBy, c.id);
+});
+
+test('a bot-added schedule is shown with source "bot"', () => {
+  const t = mk({ now: () => new Date('2026-12-05T08:00:00Z') });
+  fs.writeFileSync(path.join(t.cfg.serverDir, 'schedules', 'alpha.json'), JSON.stringify([{ id: 's1', ...parseEntry({ freq: 'daily', time: '09:00', prompt: 'x' }) }]));
+  const e = t.engine.bot('alpha').schedules.find(s => s.id === 's1');
+  assert.equal(e.source, 'bot');
 });

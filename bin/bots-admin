@@ -33,7 +33,7 @@ const sudo = (argv, { okCodes = [0] } = {}) => {
 const sudoCapture = (argv) => {
   console.log('+ sudo', argv.join(' '));
   if (dry) return { code: 0, stdout: '', stderr: '' };
-  const r = spawnSync(cfg.sudo, argv, { encoding: 'utf8' });
+  const r = spawnSync(cfg.sudo, argv, { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
   return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
 };
 const local = (label, fn) => { console.log('+ (local)', label); if (!dry) fn(); };
@@ -93,6 +93,7 @@ try {
       }
       const f = sudoCapture(A.purgeFindStep(cfg, name));
       if (!A.purgeFindClear(f)) die(`files still owned by bot-${name} (or find failed); not removing the user:\n${f.stdout}${f.stderr}\nremove or chown them, then run: bots-admin purge ${name} --yes`);
+      if (f.stderr) console.error(`tolerated (root cannot read):\n${f.stderr}`);
       sudo(A.purgeUserdelStep(name));
       hup();
       break;
