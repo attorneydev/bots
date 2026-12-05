@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../lib/config.js';
 import * as A from '../lib/admin.js';
@@ -32,7 +33,11 @@ const sudo = (argv, { okCodes = [0] } = {}) => {
 const local = (label, fn) => { console.log('+ (local)', label); if (!dry) fn(); };
 const hup = () => {
   if (dry) return;
-  try { process.kill(parseInt(fs.readFileSync(path.join(cfg.serverDir, 'server.pid'), 'utf8'), 10), 'SIGHUP'); } catch { /* best effort */ }
+  try {
+    const pid = parseInt(fs.readFileSync(path.join(cfg.serverDir, 'server.pid'), 'utf8'), 10);
+    // pid files go stale: only signal a process that really is our server
+    if (fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('server.js')) process.kill(pid, 'SIGHUP');
+  } catch { /* best effort */ }
 };
 
 try {
@@ -42,7 +47,7 @@ try {
       local(`copy _common.md to ${cfg.home}`, () => A.initLocal(cfg, tpl));
       break;
     case 'install': {
-      const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+      const stamp = `${new Date().toISOString().replace(/\D/g, '').slice(0, 17)}-${randomBytes(2).toString('hex')}`;
       A.installSteps(cfg, root, stamp).forEach(s => sudo(s));
       break;
     }
@@ -59,7 +64,7 @@ try {
     case 'create':
       if (!name) die('usage: create <name> --description D [--preset research|ops]');
       if (!description) die('--description is required');
-      A.createSteps(cfg, name); // validates the name before anything runs
+      A.buildDef(name, { description, preset }, tpl); // validate everything before any privileged step
       A.createSteps(cfg, name).forEach(s => sudo(s));
       local(`write ${cfg.home}/${name}/bot.json and CLAUDE.md`, () => A.createLocal(cfg, name, { description, preset }, tpl));
       hup();
@@ -75,12 +80,13 @@ try {
       break;
     case 'purge': {
       if (!yes) die('purge is irreversible: add --yes');
-      A.purgeSteps(cfg, name);
-      if (!dry && !fs.existsSync(path.join(cfg.home, '_trash', name))) die(`${name} is not in _trash; trash it first`);
-      A.purgeSteps(cfg, name).forEach(s => sudo(s, { okCodes: s[0] === 'pkill' ? [0, 1] : [0] }));
-      local('remove ctl dir, trash, runs, schedules', () => A.purgeLocal(cfg, name));
+      const mode = A.purgeMode(cfg, name, process.env.BOTS_USERDB || '/etc/passwd'); // before any sudo step
+      if (mode === 'full') {
+        A.purgeSteps(cfg, name).forEach(s => sudo(s, { okCodes: s[0] === 'pkill' ? [0, 1] : [0] }));
+        local('remove ctl dir, trash, runs, schedules', () => A.purgeLocal(cfg, name));
+      }
       const left = sudo(A.purgeFindStep(cfg, name));
-      if (left.trim()) die(`files still owned by bot-${name}; not removing the user:\n${left}`);
+      if (left.trim()) die(`files still owned by bot-${name}; not removing the user:\n${left}\nremove or chown them, then run: bots-admin purge ${name} --yes`);
       sudo(A.purgeUserdelStep(name));
       hup();
       break;

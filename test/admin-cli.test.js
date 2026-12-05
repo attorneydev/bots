@@ -1,0 +1,57 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const bin = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'bots-admin');
+
+// Stub sudo: logs argv; for `find` optionally prints a leftover path. Never touches the system.
+function setup(findOut) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-'));
+  const log = path.join(d, 'log');
+  const stub = path.join(d, 'sudo');
+  fs.writeFileSync(stub, `#!/bin/sh\necho "$@" >> ${log}\n${findOut ? '[ "$1" = find ] && echo leftover\n' : ''}exit 0\n`, { mode: 0o755 });
+  const home = path.join(d, 'home'), data = path.join(d, 'data');
+  fs.mkdirSync(path.join(home, '_trash', 'a1'), { recursive: true });
+  const userdb = path.join(d, 'users');
+  fs.writeFileSync(userdb, 'bot-a1:x:900:900::/x:/bin/false\n');
+  const env = { ...process.env, BOTS_SUDO: stub, BOTS_HOME: home, BOTS_DATA: data, BOTS_USERDB: userdb };
+  return { log, home, env };
+}
+const run = (env, ...a) => spawnSync('node', [bin, ...a], { env, encoding: 'utf8' });
+const logged = (log) => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '');
+
+test('find output blocks userdel', () => {
+  const t = setup(true);
+  const r = run(t.env, 'purge', 'a1', '--yes');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /bots-admin purge a1 --yes/);
+  assert.ok(!logged(t.log).includes('userdel'));
+  assert.ok(!fs.existsSync(path.join(t.home, '_trash', 'a1')));
+});
+
+test('retry after the find gate runs only find then userdel', () => {
+  const t = setup(false);
+  fs.rmSync(path.join(t.home, '_trash'), { recursive: true });
+  const r = run(t.env, 'purge', 'a1', '--yes');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(logged(t.log).trim().split('\n').map(l => l.split(' ')[0]).join(','), 'find,userdel');
+});
+
+test('create with bad preset runs no privileged step', () => {
+  const t = setup(false);
+  const r = run(t.env, 'create', 'b1', '--description', 'x', '--preset', 'browser');
+  assert.equal(r.status, 1);
+  assert.equal(logged(t.log), '');
+});
+
+test('purge of a live bot is refused before any sudo step', () => {
+  const t = setup(false);
+  fs.mkdirSync(path.join(t.home, 'a1'));
+  fs.rmSync(path.join(t.home, '_trash'), { recursive: true });
+  const r = run(t.env, 'purge', 'a1', '--yes');
+  assert.equal(r.status, 1);
+  assert.equal(logged(t.log), '');
+});

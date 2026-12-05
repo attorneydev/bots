@@ -6,8 +6,10 @@ import path from 'node:path';
 import { loadConfig } from '../lib/config.js';
 import {
   initSteps, initLocal, installSteps, claudeUpdateSteps, newestVersion, createSteps, createLocal,
-  trashSteps, trashLocal, restoreLocal, purgeSteps, purgeFindStep, purgeUserdelStep, purgeLocal,
+  trashSteps, trashLocal, restoreLocal, purgeSteps, purgeFindStep, purgeUserdelStep, purgeLocal, purgeMode, buildDef,
 } from '../lib/admin.js';
+
+const UNIT_GLOB = 'bots-a1-' + '[0-9]'.repeat(14) + '-????.service';
 
 const cfg = loadConfig({ BOTS_HOME: '/h', BOTS_DATA: '/d', BOTS_SECRETS: '/s', BOTS_OPT: '/o' });
 const U = cfg.serverUser;
@@ -58,7 +60,7 @@ test('createSteps argv and name validation', () => {
 });
 
 test('trash/restore', () => {
-  assert.deepEqual(trashSteps(cfg, 'a1'), [['systemctl', 'stop', 'bots-a1-*.service']]);
+  assert.deepEqual(trashSteps(cfg, 'a1'), [['systemctl', 'stop', UNIT_GLOB]]);
   const home = tmp();
   const c = { ...cfg, home };
   fs.mkdirSync(path.join(home, 'a1'));
@@ -76,7 +78,7 @@ test('trash/restore', () => {
 test('purge steps stay inside allowed paths', () => {
   const s = purgeSteps(cfg, 'a1');
   assert.deepEqual(s, [
-    ['systemctl', 'stop', 'bots-a1-*.service'],
+    ['systemctl', 'stop', UNIT_GLOB],
     ['pkill', '-KILL', '-u', 'bot-a1'],
     ['rm', '-rf', '--one-file-system', '/d/a1'],
   ]);
@@ -98,7 +100,7 @@ test('purgeLocal removes ctl, trash, schedules; refuses non-trashed existing hom
   assert.ok(!fs.existsSync(path.join(c.serverDir, 'schedules', 'a1.json')));
   assert.ok(!fs.existsSync(path.join(c.serverDir, 'runs', 'a1')));
   fs.mkdirSync(path.join(home, 'a1'));
-  assert.throws(() => purgeLocal(c, 'a1'), /not trashed/);
+  assert.throws(() => purgeMode(c, 'a1', '/nonexistent'), /not trashed/);
 });
 
 test('createLocal writes valid templates once; initLocal copies _common.md if missing', () => {
@@ -116,4 +118,20 @@ test('createLocal writes valid templates once; initLocal copies _common.md if mi
   assert.throws(() => createLocal(c, 'b1', { description: 'x', preset: 'browser' }, tpl));
   initLocal(c, tpl);
   assert.match(fs.readFileSync(path.join(home, '_common.md'), 'utf8'), /spoken-friendly/);
+});
+
+test('stop glob does not match a longer bot name', () => {
+  const g = trashSteps(cfg, 'a1')[0][2];
+  const re = new RegExp('^' + g.replace('.', '\\.').replaceAll('[0-9]', '\\d').replaceAll('?', '.') + '$');
+  assert.ok(re.test('bots-a1-20261205123456-ab12.service'));
+  assert.ok(!re.test('bots-a1-x-20261205123456-ab12.service'));
+});
+
+test('buildDef rejects bad preset; purgeMode finish', () => {
+  const tpl = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'templates');
+  assert.throws(() => buildDef('a1', { description: 'x', preset: 'browser' }, tpl));
+  const home = tmp(), db = path.join(tmp(), 'users');
+  fs.writeFileSync(db, 'bot-a1:x:900:900::/d/a1:/usr/sbin/nologin\n');
+  assert.equal(purgeMode({ ...cfg, home }, 'a1', db), 'finish');
+  assert.throws(() => purgeMode({ ...cfg, home }, 'zz', db), /not trashed/);
 });
