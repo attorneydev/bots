@@ -30,7 +30,11 @@ test('parseBot rejects', () => {
     ['news', { ...ok, schedule: Array(21).fill({ freq: 'hourly', time: '00:05', prompt: 'p' }) }],
     ['Bad', ok], ['a', ok], ['-x', ok], ['x-', ok], ['_x', ok], ['a'.repeat(25), ok],
   ];
+  bad.push(['news', { ...ok, description: '   ' }], ['news', { ...ok, effort: 'huge' }], ['news', { ...ok, priority: 'yes' }],
+    ['news', { ...ok, maxRunsPerHour: 0 }], ['news', { ...ok, maxRunsPerHour: 61 }],
+    ['news', { ...ok, schedule: [{ freq: 'hourly', time: '00:05', prompt: 'p' }, { freq: 'daily', time: '25:00', prompt: 'p' }] }]);
   for (const [n, o] of bad) assert.throws(() => parseBot(n, o), BotDefError, JSON.stringify([n, o]).slice(0, 80));
+  assert.throws(() => parseBot('news', { description: 'x', schedule: [{ freq: 'hourly', time: '00:05', prompt: 'p' }, { freq: 'daily', time: '25:00', prompt: 'p' }] }), e => e.field === 'schedule[1].time');
   assert.throws(() => parseBot('news', {}), e => e.field === 'description');
 });
 
