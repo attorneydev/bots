@@ -151,3 +151,61 @@ test('bots CLI: schedule list over BOTS_SOCK', async () => {
     assert.deepEqual(ctx.sent, [['a', 'hello']]);
   } finally { await srv.close(); }
 });
+
+const hold = sock => new Promise(resolve => {
+  const c = net.connect(sock);
+  c.on('error', () => {});
+  const closed = new Promise(r => c.on('close', r));
+  c.on('connect', () => resolve({ c, closed }));
+});
+
+test('held trickling connection is cut at the absolute deadline', async () => {
+  const t = tmpCtl(['a']);
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: () => ({ ok: true }), timeoutMs: 300 });
+  await srv.ready();
+  try {
+    const { c, closed } = await hold(t.sock('a'));
+    const tick = setInterval(() => c.write('x'), 100);
+    const t0 = Date.now();
+    await closed;
+    clearInterval(tick);
+    assert.ok(Date.now() - t0 < 1500);
+  } finally { await srv.close(); }
+});
+
+test('remove then re-add a bot with a held connection keeps the new socket', async () => {
+  const t = tmpCtl(['a']);
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: () => ({ ok: true, v: 1 }) });
+  await srv.ready();
+  try {
+    const { closed } = await hold(t.sock('a'));
+    srv.sync([]);
+    srv.sync(['a']);
+    await srv.ready();
+    await closed; // old connection was destroyed
+    assert.equal(fs.existsSync(t.sock('a')), true);
+    assert.equal((await ask(t.sock('a'), '{"cmd":"x"}')).v, 1);
+  } finally { await srv.close(); }
+});
+
+test('connection flood past maxConnections does not stop a fresh client', async () => {
+  const t = tmpCtl(['a']);
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: () => ({ ok: true }), maxConnections: 2 });
+  await srv.ready();
+  try {
+    const held = await Promise.all([hold(t.sock('a')), hold(t.sock('a')), hold(t.sock('a')), hold(t.sock('a'))].map(p => p.catch(() => null)));
+    for (const h of held) h?.c.destroy();
+    await new Promise(r => setTimeout(r, 100));
+    assert.deepEqual(await ask(t.sock('a'), '{"cmd":"x"}'), { ok: true });
+  } finally { await srv.close(); }
+});
+
+test('close() resolves promptly with a held connection', async () => {
+  const t = tmpCtl(['a']);
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: () => ({ ok: true }) });
+  await srv.ready();
+  await hold(t.sock('a'));
+  const t0 = Date.now();
+  await srv.close();
+  assert.ok(Date.now() - t0 < 1000);
+});
