@@ -39,3 +39,11 @@ test('vapid JWT verifies with the public key', () => {
     .verify({ key: createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url'));
   assert.ok(ok);
 });
+
+test('vapid signing works for a key shorter than 32 bytes (leading zero byte dropped)', () => {
+  let e;
+  do { e = createECDH('prime256v1'); e.generateKeys(); } while (e.getPrivateKey().length === 32); // ~1 in 256
+  const short = { priv: b64u(e.getPrivateKey()), pub: b64u(e.getPublicKey()) };
+  assert.ok(vapidHeaders('https://push.example.com/x', 'mailto:a@b.c', short).Authorization.startsWith('vapid t='));
+  assert.equal(Buffer.from(generateVapidKeys().priv, 'base64url').length, 32);
+});

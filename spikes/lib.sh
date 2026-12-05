@@ -20,6 +20,7 @@ spike_run() {
   sudo systemd-run "${opts[@]}" "${extra[@]}" "$@"
 }
 
+# R10 race: rm -rf + recopy breaks parallel runs; Plan 2 uses versioned dirs + an atomic symlink swap.
 # Copy the whole spikes/ tree (minus out/) to /opt/bots/spike (root-owned).
 spike_install() {
   sudo rm -rf /opt/bots/spike
@@ -35,7 +36,7 @@ spike_install() {
 
 claude_wrap() { echo /opt/bots/spike/claude-wrap.sh; }
 
-# record <S-id> <PASS|FAIL|PARTIAL> <evidence-file> [design-impact]  -> docs/superpowers/spikes/<s-id>.md
+# record <S-id> <PASS|FAIL|PARTIAL> <evidence-file> [design-impact]  -> docs/superpowers/spikes/<s-id>.md (per-spike files were merged into 2026-12-05-results.md and deleted)
 record() {
   local id=$1 res=$2 ev=$3 impact=${4:-none}
   local out="$SPIKE_DIR/../docs/superpowers/spikes/$(echo "$id" | tr 'A-Z' 'a-z').md"

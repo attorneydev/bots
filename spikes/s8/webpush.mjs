@@ -3,12 +3,13 @@ import { createECDH, createHmac, createPrivateKey, createSign, randomBytes, crea
 
 export const b64u = (b) => Buffer.from(b).toString('base64url');
 const unb64u = (s) => Buffer.from(s, 'base64url');
+const pad32 = (k) => Buffer.concat([Buffer.alloc(32 - k.length), k]); // getPrivateKey() drops leading zero bytes
 const hmac = (k, d) => createHmac('sha256', k).update(d).digest();
 const hkdf = (salt, ikm, info, len) => hmac(hmac(salt, ikm), Buffer.concat([info, Buffer.from([1])])).subarray(0, len); // len <= 32
 
 export function generateVapidKeys() {
   const e = createECDH('prime256v1'); e.generateKeys();
-  return { priv: b64u(e.getPrivateKey()), pub: b64u(e.getPublicKey()) };
+  return { priv: b64u(pad32(e.getPrivateKey())), pub: b64u(e.getPublicKey()) };
 }
 
 // serverKey ({priv,pub} b64url) and salt are injectable for the RFC test vector only.
@@ -31,7 +32,7 @@ export function vapidHeaders(endpoint, subject, keys, exp = Math.floor(Date.now(
   const hd = b64u(JSON.stringify({ typ: 'JWT', alg: 'ES256' }));
   const pl = b64u(JSON.stringify({ aud: new URL(endpoint).origin, exp, sub: subject }));
   const pub = unb64u(keys.pub);
-  const key = createPrivateKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', d: keys.priv, x: b64u(pub.subarray(1, 33)), y: b64u(pub.subarray(33)) } });
+  const key = createPrivateKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', d: b64u(pad32(unb64u(keys.priv))), x: b64u(pub.subarray(1, 33)), y: b64u(pub.subarray(33)) } });
   const sig = createSign('SHA256').update(`${hd}.${pl}`).sign({ key, dsaEncoding: 'ieee-p1363' });
   return { Authorization: `vapid t=${hd}.${pl}.${b64u(sig)}, k=${keys.pub}` };
 }
