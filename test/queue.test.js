@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createQueue } from '../lib/queue.js';
+
+const bot = (name, o = {}) => ({ name, priority: false, maxRunsPerHour: 100, ...o });
+function mk(maxParallel = 2, t = { v: 0 }) {
+  const started = [];
+  const q = createQueue({ maxParallel, start: (r) => started.push(r), now: () => t.v });
+  return { q, started, t };
+}
+
+test('one running run per bot, rest wait in order', () => {
+  const { q, started } = mk();
+  const a = bot('a');
+  assert.deepEqual(q.enqueue('a1', a), { ok: true });
+  q.enqueue('a2', a);
+  assert.deepEqual(started, ['a1']);
+  assert.deepEqual(q.snapshot(), { running: ['a'], waiting: { a: 1 } });
+  q.done('a');
+  assert.deepEqual(started, ['a1', 'a2']);
+  assert.equal(q.isBusy('a'), true);
+  q.done('a');
+  assert.equal(q.isBusy('a'), false);
+});
+
+test('global cap 2 with three bots', () => {
+  const { q, started } = mk(2);
+  q.enqueue('a1', bot('a'));
+  q.enqueue('b1', bot('b'));
+  q.enqueue('c1', bot('c'));
+  assert.deepEqual(started, ['a1', 'b1']);
+  assert.deepEqual(q.snapshot().waiting, { c: 1 });
+  q.done('a');
+  assert.deepEqual(started, ['a1', 'b1', 'c1']);
+});
+
+test('priority bot ignores and does not count toward the cap', () => {
+  const { q, started } = mk(1);
+  q.enqueue('a1', bot('a'));
+  q.enqueue('p1', bot('p', { priority: true }));
+  assert.deepEqual(started, ['a1', 'p1']);
+  q.done('a');
+  q.enqueue('b1', bot('b')); // p still running, cap still free
+  assert.deepEqual(started, ['a1', 'p1', 'b1']);
+});
+
+test('6th waiting run is queue_full', () => {
+  const { q } = mk();
+  const a = bot('a');
+  q.enqueue('r0', a);
+  for (let i = 1; i <= 5; i++) assert.equal(q.enqueue('r' + i, a).ok, true);
+  assert.deepEqual(q.enqueue('r6', a), { ok: false, reason: 'queue_full' });
+});
+
+test('breaker after maxRunsPerHour, recovers after 3600 s', () => {
+  const { q, t } = mk();
+  const a = bot('a', { maxRunsPerHour: 2 });
+  assert.equal(q.enqueue('1', a).ok, true);
+  t.v = 1000;
+  assert.equal(q.enqueue('2', a).ok, true);
+  t.v = 2000;
+  assert.deepEqual(q.enqueue('3', a), { ok: false, reason: 'breaker' });
+  t.v = 3600 * 1000; // first enqueue (t=0) aged out
+  assert.equal(q.enqueue('4', a).ok, true);
+});
+
+test('FIFO across bots after done', () => {
+  const { q, started } = mk(1);
+  q.enqueue('a1', bot('a'));
+  q.enqueue('b1', bot('b'));
+  q.enqueue('c1', bot('c'));
+  q.enqueue('a2', bot('a'));
+  q.done('a');
+  assert.deepEqual(started, ['a1', 'b1']);
+  q.done('b');
+  assert.deepEqual(started, ['a1', 'b1', 'c1']);
+  q.done('c');
+  assert.deepEqual(started, ['a1', 'b1', 'c1', 'a2']);
+});
+
+test('drop returns waiting runs of that bot only', () => {
+  const { q } = mk(1);
+  q.enqueue('a1', bot('a'));
+  q.enqueue('a2', bot('a'));
+  q.enqueue('a3', bot('a'));
+  q.enqueue('b1', bot('b'));
+  assert.deepEqual(q.drop('a'), ['a2', 'a3']);
+  assert.deepEqual(q.snapshot().waiting, { b: 1 });
+});
