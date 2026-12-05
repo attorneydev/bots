@@ -28,7 +28,7 @@ spike_install() {
     while read -r d; do sudo install -d -o root -g root -m 755 "/opt/bots/spike/$d"; done
   (cd "$SPIKE_DIR" && find . -path ./out -prune -o -type f -print) |
     while read -r f; do
-      case $f in *.sh|*.mjs) m=755;; *) m=644;; esac
+      case $f in *.sh|*.mjs|*/bin/*) m=755;; *) m=644;; esac
       sudo install -o root -g root -m $m "$SPIKE_DIR/$f" "/opt/bots/spike/$f"
     done
 }
