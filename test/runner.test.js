@@ -13,7 +13,7 @@ const TEXT = line({ type: 'assistant', message: { content: [{ type: 'text', text
 const RESULT = line({ type: 'result', subtype: 'success', is_error: false, result: 'all done', num_turns: 2, total_cost_usd: 0.5, session_id: 's1' });
 const GONE = line({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'x', num_turns: 0 });
 
-function setup({ active = ['active', 'active'], runExit = { code: 0, stdout: '', stderr: '' }, onStart } = {}) {
+function setup({ active = ['active', 'active'], runExit = { code: 0, stdout: '', stderr: '' }, onStart, onEvent } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-'));
   const cfg = loadConfig({ BOTS_HOME: tmp, BOTS_DATA: path.join(tmp, 'data'), BOTS_SECRETS: path.join(tmp, 'sec'), BOTS_CTL: path.join(tmp, 'ctl') });
   fs.mkdirSync(path.join(cfg.ctlDir, bot.name), { recursive: true });
@@ -35,9 +35,15 @@ function setup({ active = ['active', 'active'], runExit = { code: 0, stdout: '',
   const events = [];
   let finish;
   const done = new Promise(r => { finish = r; });
-  const runner = createRunner({ cfg, store, exec, onEvent: (r, ev) => events.push(ev), onFinish: finish, pollMs: 5, checkMs: 10, stopGraceMs: 20 });
+  const counter = { finishes: 0 };
+  const runner = createRunner({
+    cfg, store, exec,
+    onEvent: (r, ev) => { events.push(ev); onEvent?.(r, ev); },
+    onFinish: (r) => { counter.finishes++; finish(r); },
+    pollMs: 5, checkMs: 10, stopGraceMs: 20,
+  });
   const run = store.create({ bot: bot.name, trigger: 'chat', prompt: 'secret prompt text', sessionId: 'sess-1', resume: false });
-  return { tmp, cfg, store, calls, events, runner, run, done, stream: () => streamFile };
+  return { counter, tmp, cfg, store, calls, events, runner, run, done, stream: () => streamFile };
 }
 
 test('start pre-creates stream and err files owned by the server user, mode 0600', async () => {
@@ -143,4 +149,59 @@ test('stop() without a result -> stopped', async () => {
   const r = await t.done;
   assert.equal(r.status, 'stopped');
   assert.ok(t.calls.some(c => c[2] === 'stop'));
+});
+
+const settle = ms => new Promise(r => setTimeout(r, ms));
+
+test('stop() racing finalize and double adopt: onFinish exactly once', async () => {
+  const t = setup({ active: Array(3).fill('active'), onStart: f => fs.appendFileSync(f, RESULT) });
+  await t.runner.start(t.run, bot, 'c');
+  t.runner.adopt(t.run); // already watched: no second watcher
+  assert.deepEqual(t.runner.watching(), [t.run.id]);
+  await t.runner.stop(t.run);
+  await t.done;
+  await settle(60);
+  assert.equal(t.counter.finishes, 1);
+});
+
+test('adopt re-reads the stream from offset 0', async () => {
+  const t = setup({ active: [] });
+  const p = t.store.paths(bot.name, t.run.id);
+  fs.writeFileSync(p.stream, TEXT + RESULT);
+  t.run.unit = 'bots-alpha-x';
+  t.runner.adopt(t.run);
+  const r = await t.done;
+  assert.deepEqual(t.events.map(e => e.type), ['text', 'result']);
+  assert.equal(r.status, 'done');
+  await settle(40);
+  assert.equal(t.counter.finishes, 1);
+});
+
+test('onEvent throwing during finalize still gives exactly one onFinish', async () => {
+  const t = setup({ active: [], onStart: f => fs.appendFileSync(f, RESULT), onEvent: () => { throw new Error('consumer bug'); } });
+  const orig = console.error; console.error = () => {};
+  try {
+    await t.runner.start(t.run, bot, 'c');
+    const r = await t.done;
+    await settle(40);
+    assert.equal(t.counter.finishes, 1);
+    assert.ok(r.endedAt);
+    assert.equal(t.store.get(bot.name, t.run.id).status, r.status);
+  } finally { console.error = orig; }
+});
+
+test('systemctl spawn failure (code -1) does not finalize a live run', async () => {
+  const t = setup({ active: [] });
+  const base = t.calls;
+  let n = 0;
+  const run = t.run;
+  const exec = async (cmd, args) => {
+    if (args[0] === 'systemd-run') return { code: 0, stdout: '', stderr: '' };
+    if (args[0] === 'is-active') return n++ < 3 ? { code: -1, stdout: '', stderr: 'spawn' } : { code: 3, stdout: 'inactive\n', stderr: '' };
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const runner = createRunner({ cfg: t.cfg, store: t.store, exec, onEvent() {}, onFinish: () => { base.finished = n; }, pollMs: 5, checkMs: 5, stopGraceMs: 20 });
+  await runner.start(run, bot, 'c');
+  await settle(80);
+  assert.ok(base.finished >= 4);
 });
