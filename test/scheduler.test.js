@@ -1,13 +1,17 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, existsSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, existsSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createScheduler } from '../lib/scheduler.js';
 import { parseEntry } from '../lib/schedule.js';
 
-function setup(time, entry = { freq: 'daily', time: '08:30', prompt: 'go' }, withState = false) {
+const dirs = [];
+after(() => dirs.forEach(d => rmSync(d, { recursive: true, force: true })));
+
+function setup(time, entry = { freq: 'daily', time: '08:30', prompt: 'go' }) {
   const dir = mkdtempSync(join(tmpdir(), 'sched-'));
+  dirs.push(dir);
   const statePath = join(dir, 'scheduler.json');
   const clock = { t: new Date(time) };
   const calls = [];
@@ -33,13 +37,32 @@ test('two ticks in the same minute submit once', () => {
 });
 
 test('daily 08:30 fires at 07:30Z in December, not at 08:30Z', () => {
-  const s = setup('2026-12-05T08:30:00Z');
-  const sc = s.mk();
-  sc.tick();
-  assert.equal(s.calls.length, 0);
-  s.clock.t = new Date('2026-12-05T07:30:00Z');
-  sc.tick();
-  assert.equal(s.calls.length, 1);
+  const a = setup('2026-12-05T08:30:00Z');
+  a.mk().tick();
+  assert.equal(a.calls.length, 0);
+  const b = setup('2026-12-05T07:30:00Z');
+  b.mk().tick();
+  assert.equal(b.calls.length, 1);
+});
+
+test('tick and catchUp survive a failing state write and entries()', () => {
+  const s = setup('2026-12-05T07:30:00Z');
+  const errs = [];
+  const sc = createScheduler({
+    tz: 'Europe/Amsterdam',
+    entries: () => [{ bot: 'b', entry: parseEntry({ freq: 'daily', time: '08:30', prompt: 'go' }) }],
+    submit: (bot) => s.calls.push(bot),
+    statePath: join(s.statePath, 'missing', 'x.json'),
+    now: () => s.clock.t,
+    onError: (e) => errs.push(e),
+  });
+  assert.doesNotThrow(() => sc.tick());
+  assert.doesNotThrow(() => sc.tick());
+  assert.equal(s.calls.length, 1); // failed write must not re-fire the minute
+  assert.equal(errs.length, 1);
+  const bad = createScheduler({ tz: 'UTC', entries: () => { throw new Error('x'); }, submit() {}, statePath: s.statePath, now: () => s.clock.t, onError: (e) => errs.push(e) });
+  assert.doesNotThrow(() => bad.tick());
+  assert.doesNotThrow(() => bad.catchUp());
 });
 
 test('catchUp then tick in the same minute submits once', () => {
