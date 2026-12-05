@@ -4,8 +4,8 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const when = iso => iso ? new Date(iso).toLocaleString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 const enc = encodeURIComponent;
-const STATUS = { queued: 'sırada', running: 'çalışıyor…', done: 'bitti', error: 'hata', interrupted: 'yarıda kaldı', gone: 'oturum yok' };
-const REASON = { paused: 'Duraklatıldı', busy: 'Bot meşgul' };
+const STATUS = { queued: 'sırada', running: 'çalışıyor…', done: 'bitti', error: 'hata', stopped: 'durduruldu', interrupted: 'yarıda kaldı', gone: 'oturum yok' };
+const REASON = { unknown_bot: 'Bot bulunamadı', paused: 'Duraklatıldı', queue_full: 'Kuyruk dolu', breaker: 'Bot geçici olarak durduruldu (çok hata)', bad_reply: 'Yanıtlanan mesaj geçersiz' };
 
 // POST (any body incl. {}) when `body` is given, else GET.
 async function api(path, body) {
@@ -26,6 +26,10 @@ function dotClass(b) {
 
 async function loadList() {
   try { state = await api('/state'); } catch (e) { $('list').replaceChildren(el('div', 'banner', 'Hata: ' + e.message)); return; }
+  try { renderList(); } catch (e) { console.error(e); }
+}
+
+function renderList() {
   const list = $('list'); list.replaceChildren();
   $('all').textContent = state.paused ? 'Hepsini başlat' : 'Hepsini durdur';
   for (const e of state.errors || []) list.append(el('div', 'banner', e.name + ': ' + e.error));
@@ -49,7 +53,7 @@ function addEvent(box, e) {
   if (e.type === 'text') {
     let t = box.lastElementChild;
     if (!t || !t.classList.contains('txt')) { t = el('div', 'txt'); t.raw = ''; box.append(t); }
-    t.raw += e.text; t.innerHTML = renderMarkdown(t.raw); // renderMarkdown escapes first
+    t.raw += (t.raw ? '\n\n' : '') + e.text; t.innerHTML = renderMarkdown(t.raw); // renderMarkdown escapes first
   } else if (e.type === 'tool') box.append(el('div', 'line', '▸ ' + e.name + ' ' + e.input));
   else if (e.type === 'tool_result') box.append(el('div', 'line' + (e.isError ? ' err' : ''), '◂ ' + e.text.replace(/\s+/g, ' ').slice(0, 160)));
   else if (e.type === 'result' && e.isError) box.append(el('div', 'line err', 'hata: ' + (e.text || e.subtype)));
@@ -86,16 +90,24 @@ async function loadChat() {
   let d;
   try { d = await api('/bots/' + enc(cur)); } catch (e) { $('cerr').textContent = e.message; return; }
   if (!cur) return;
+  try { renderChat(d); } catch (e) { console.error(e); }
+}
+
+function renderChat(d) {
   $('ctitle').textContent = d.bot.name;
   $('pause').checked = d.bot.status === 'paused';
+  $('pause').disabled = !!state?.paused; // global pause-all: lift it with the main button
   const box = $('msgs'), atEnd = innerHeight + scrollY >= document.body.scrollHeight - 80;
   box.replaceChildren();
-  const runs = [...d.runs].sort((a, b) => (a.id < b.id ? -1 : 1));
-  let active = null;
+  const runs = [...d.runs].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
+  let active = null, live = null;
   for (const run of runs) {
     box.append(el('div', 'msg me', (run.trigger && run.trigger !== 'user' && run.trigger !== 'chat' ? '[' + run.trigger + '] ' : '') + run.prompt));
     const b = el('div', 'msg bot');
-    if (run.status === 'queued' || run.status === 'running') { active = run; const live = el('div'); b.append(live, el('div', 'meta', STATUS[run.status])); stream(run, live); }
+    if (run.status === 'queued' || run.status === 'running') {
+      const lv = el('div'); b.append(lv, el('div', 'meta', STATUS[run.status]));
+      if (!active || (run.status === 'running' && active.status !== 'running')) { active = run; live = lv; }
+    }
     else {
       if (run.resultText) { const t = el('div'); t.innerHTML = renderMarkdown(run.resultText); b.append(t); }
       if (run.error) b.append(el('div', 'line err', run.error));
@@ -104,7 +116,7 @@ async function loadChat() {
     box.append(b);
   }
   if (!runs.length) box.append(el('div', 'empty', 'Henüz mesaj yok'));
-  if (!active) closeStream();
+  if (active) stream(active, live); else closeStream();
   $('stop').hidden = !active; $('stop').onclick = active ? () => api(`/runs/${enc(active.bot)}/${enc(active.id)}/stop`, {}).catch(e => alert(e.message)) : null;
   if (atEnd || active) scrollTo(0, document.body.scrollHeight);
 }

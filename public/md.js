@@ -2,12 +2,15 @@
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 function inline(s) {
-  const codes = [];
-  s = s.replace(/`([^`\n]+)`/g, (_, c) => `\0${codes.push(`<code>${c}</code>`) - 1}\0`);
+  const set = [];
+  const stash = h => `\0${set.push(h) - 1}\0`;
+  const fmt = t => t.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+  s = s.replace(/`([^`\n]+)`/g, (_, c) => stash(`<code>${c}</code>`));
   s = s.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (m, t, u) =>
-    /^https?:\/\//i.test(u) ? `<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>` : t);
-  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
-  return s.replace(/\0(\d+)\0/g, (_, i) => codes[i]);
+    /^https?:\/\//i.test(u) ? stash(`<a href="${u}" target="_blank" rel="noopener noreferrer">${fmt(t)}</a>`) : t);
+  s = fmt(s);
+  const back = x => x.replace(/\0(\d+)\0/g, (_, i) => set[i]);
+  return back(back(s)); // twice: code spans inside link text
 }
 
 const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
@@ -31,7 +34,7 @@ export function renderMarkdown(text) {
       const tag = /^\s*\d/.test(l) ? 'ol' : 'ul', items = [];
       for (; i < lines.length && (m = /^\s*(?:[-*]|\d+\.)\s+(.*)$/.exec(lines[i])); i++) items.push(`<li>${inline(m[1])}</li>`);
       i--; out.push(`<${tag}>${items.join('')}</${tag}>`);
-    } else if (l.includes('|') && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1] ?? '')) {
+    } else if (l.includes('|') && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1] ?? '') && lines[i + 1].includes('|')) {
       flush();
       const head = cells(l), rows = [];
       for (i += 2; i < lines.length && lines[i].includes('|'); i++) rows.push(cells(lines[i]));

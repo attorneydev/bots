@@ -22,3 +22,9 @@ test('md basic formatting', () => {
   assert.match(renderMarkdown('1. a\n2. b'), /<ol><li>a<\/li><li>b<\/li><\/ol>/);
   assert.ok(!renderMarkdown('`**x**`').includes('<strong>'));
 });
+
+test('md link with * in url keeps href intact; bare --- is not a table', () => {
+  const a = renderMarkdown('[x](https://a.com/*b*c) *i*');
+  assert.ok(a.includes('href="https://a.com/*b*c"') && a.includes('<em>i</em>'));
+  assert.ok(!renderMarkdown('a | b\n---').includes('<table>'));
+});
