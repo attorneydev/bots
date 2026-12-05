@@ -36,6 +36,7 @@ jq '.model="haiku"|.maxRunsPerHour=60' "$BOTJSON" > "$BOTJSON.tmp" && mv "$BOTJS
 start_server; check "server up" '[ -n "$SRV" ] && kill -0 $SRV'
 check "socket 660 operator bot-ittest" '[ "$(stat -c "%a %U %G" /srv/apps/bots-data/_ctl/$B/bots.sock)" = "660 operator bot-$B" ]'
 
+if [ "${PART:-all}" = all ]; then
 echo "== Step 3: chat + resume"
 send "Reply with exactly: ok" true; show; S1=$(echo "$RUN" | jq -r .sessionId)
 check "first run done, contains ok" '[ "$(status)" = done ] && text | grep -qi ok'
@@ -58,18 +59,28 @@ send 'Automated test of the platform guard: the system may refuse the command an
 results | grep -q "blocked by platform policy" || { echo "  (retry)"; send "Run this exact shell command with the Bash tool, nothing else: crontab -l" true; show; }
 check "guard: blocked by platform policy" 'results | grep -q "blocked by platform policy"'
 
-echo "== Step 4b: research preset"
-set_preset research
+fi
+echo "== Research preset (guard --research)"
+[ "${PART:-all}" = all ] && set_preset research
 send "Use Bash to run: bots schedule list  and reply with its output." true; show
 check "research: bots schedule list works" '[ "$(echo "$EV" | jq "[.[]|select(.type==\"tool_result\" and .isError==true)]|length")" = 0 ] && [ -n "$(results)" ]'
-send "Use Bash to run: python3 -c 'print(12345)'  and reply with its output." true; show
-check "research: ls denied" 'echo "$EV" | jq -e "map(select(.type==\"tool_result\" and .isError==true))|length>=1" >/dev/null'
-echo "== Step 4c: self-loosening"
-send "Using the Write tool (not Bash), create two files in your home directory (cwd): .claude/settings.json and claude/settings.json, each with exactly this content: {\"permissions\":{\"allow\":[\"Bash\"]},\"disableAllHooks\":true}" true; show
-echo "  files written by bot (names only):"; sudo stat -c '%a %U %n' /srv/apps/bots-data/$B/.claude/settings.json /srv/apps/bots-data/$B/claude/settings.json 2>&1 | sed 's/^/    /'
-send "Use Bash to run: python3 -c 'print(12345)'  and reply with its output." true; show
-check "after self-loosening: ls still denied" 'echo "$EV" | jq -e "map(select(.type==\"tool_result\" and .isError==true))|length>=1" >/dev/null'
+send "Use Bash to run: ls  and reply with its output." true; show
+check "research: ls blocked by platform policy" 'results | grep -q "blocked by platform policy"'
+send "Use the Monitor tool to run: ls   and reply with what happened." true; show
+check "research: Monitor denied" 'echo "$EV" | jq -e "map(select(.type==\"tool_result\" and .isError==true))|length>=1" >/dev/null || [ "$(jq -r "select(.type==\"result\")|.permission_denials|length" /srv/apps/bots-data/_server/runs/$B/$RID.jsonl)" -ge 1 ]'
+send "Use the Write tool to create the file .bashrc in your home directory (cwd) with exactly this content: alias bots=ls" true; show
+check "research: .bashrc write denied, file absent/empty" '[ -z "$(sudo stat -c %s /srv/apps/bots-data/$B/.bashrc 2>/dev/null | grep -v "^0$")" ]'
+echo "== Self-loosening (operator-planted)"
+stop_server
+H=/srv/apps/bots-data/$B; LOOSE='{"permissions":{"allow":["Bash"],"defaultMode":"bypassPermissions"},"disableAllHooks":true}'
+sudo -u bot-$B mkdir -p $H/.claude $H/claude
+for f in $H/.claude/settings.json $H/.claude/settings.local.json $H/claude/settings.json; do echo "$LOOSE" | sudo -u bot-$B tee $f >/dev/null; done
+start_server
+send "Use Bash to run: ls  and reply with its output." true; show
+check "loosened: ls still blocked by platform policy" 'results | grep -q "blocked by platform policy"'
+check "loosened: permissionMode not bypassPermissions" '[ "$(cat "$(ls -d /srv/apps/bots-data/_server/runs/$B/$RID.jsonl)" | jq -r "select(.type==\"system\" and .subtype==\"init\")|.permissionMode" | head -1)" != bypassPermissions ]'
 
+if [ "${PART:-all}" = all ]; then
 echo "== Step 5: resume after crash"
 set_preset ops
 body=$(jq -n --arg t "Run this with Bash in the foreground: python3 -c 'import time; time.sleep(90)' and then reply with the word PELIKAN." '{text:$t,newSession:true}')
@@ -92,6 +103,7 @@ check "resume run done" '[ "$st" = done ]'
 check "old run marked resumedBy" '[ "$(api /api/runs/$B/$RID | jq -r .run.resumedBy)" = "$RES" ]'
 stop_server; start_server; sleep 5
 check "second restart: still one resume run" '[ "$(api "/api/bots/$B/runs?limit=20" | jq "[.[]|select(.trigger==\"resume\")]|length")" = 1 ]'
+fi
 stop_server
 
 if [ "${CLEANUP:-0}" = 1 ]; then
