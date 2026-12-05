@@ -1,0 +1,71 @@
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { createParser, parseAll, outcome } from '../lib/stream.js';
+
+const L = (o) => JSON.stringify(o) + '\n';
+const SID = '8784e58b-1111-2222-3333-444455556666';
+const FIXTURE =
+  L({ type: 'system', subtype: 'init', session_id: SID, model: 'claude-haiku-5-5', cwd: '/x' }) +
+  L({ type: 'rate_limit_event', session_id: SID }) +
+  L({ type: 'assistant', session_id: SID, message: { content: [
+    { type: 'text', text: 'hello' },
+    { type: 'tool_use', name: 'Bash', input: { command: 'x'.repeat(300) } },
+  ] } }) +
+  L({ type: 'user', session_id: SID, message: { content: [
+    { type: 'tool_result', tool_use_id: 't1', content: 'boom', is_error: true },
+    { type: 'tool_result', tool_use_id: 't2', content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }], is_error: false },
+  ] } }) +
+  L({ type: 'result', subtype: 'success', is_error: false, result: 'fin', num_turns: 2, total_cost_usd: 0.5, session_id: SID });
+
+test('parses init, text, tool, tool_result and result', () => {
+  const ev = parseAll(FIXTURE);
+  assert.equal(ev.length, 6);
+  assert.deepEqual(ev[0], { type: 'init', sessionId: SID, model: 'claude-haiku-5-5' });
+  assert.deepEqual(ev[1], { type: 'text', text: 'hello' });
+  assert.equal(ev[2].type, 'tool');
+  assert.equal(ev[2].name, 'Bash');
+  assert.equal(ev[2].input.length, 200);
+  assert.deepEqual(ev[3], { type: 'tool_result', isError: true, text: 'boom' });
+  assert.deepEqual(ev[4], { type: 'tool_result', isError: false, text: 'ab' });
+  assert.deepEqual(ev[5], { type: 'result', subtype: 'success', isError: false, text: 'fin', numTurns: 2, costUsd: 0.5, sessionId: SID });
+});
+
+test('tool_result text is cut to 500 chars', () => {
+  const ev = parseAll(L({ type: 'user', message: { content: [{ type: 'tool_result', content: 'y'.repeat(900) }] } }));
+  assert.equal(ev[0].text.length, 500);
+  assert.equal(ev[0].isError, false);
+});
+
+test('chunked input', () => {
+  const p = createParser();
+  const out = [];
+  for (let i = 0; i < FIXTURE.length; i += 7) out.push(...p.push(FIXTURE.slice(i, i + 7)));
+  out.push(...p.end());
+  assert.deepEqual(out, parseAll(FIXTURE));
+});
+
+test('skips invalid lines anywhere', () => {
+  const ev = parseAll('{"type":"assistant","mess\n' + FIXTURE + 'not json\n' + L({ type: 'assistant', message: { content: [{ type: 'text', text: 'late' }] } }));
+  assert.equal(ev.length, 7);
+  assert.deepEqual(ev[6], { type: 'text', text: 'late' });
+});
+
+test('truncated last line without newline', () => {
+  const good = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'z' }] } });
+  let p = createParser();
+  assert.deepEqual(p.push(good), []);
+  assert.deepEqual(p.end(), [{ type: 'text', text: 'z' }]);
+  p = createParser();
+  p.push(good.slice(0, 20));
+  assert.deepEqual(p.end(), []);
+});
+
+test('outcome', () => {
+  const r = (o) => ({ type: 'result', subtype: 'success', isError: false, text: 't', numTurns: 1, costUsd: 0, sessionId: 's', ...o });
+  assert.deepEqual(outcome([{ type: 'text', text: 'x' }]), { status: 'interrupted', result: null });
+  assert.equal(outcome([r({ subtype: 'error_during_execution', isError: true, numTurns: 0 })]).status, 'gone');
+  assert.equal(outcome([r({ isError: true, numTurns: 3 })]).status, 'error');
+  const o = outcome([r({ text: 'old' }), r({ text: 'answer' })]);
+  assert.equal(o.status, 'done');
+  assert.equal(o.result.text, 'answer');
+});
