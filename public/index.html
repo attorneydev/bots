@@ -44,127 +44,51 @@
   pre { white-space:pre-wrap; word-wrap:break-word; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; font:14px/1.5 ui-monospace, monospace; }
   .empty { color:var(--mut); text-align:center; padding:40px 0; }
   h2 { font-size:15px; color:var(--mut); margin:24px 0 8px; }
+  .banner { background:#3a1d1d; border:1px solid var(--err); color:var(--err); border-radius:12px; padding:10px 12px; margin-bottom:10px; font-size:14px; }
+  .hint { color:var(--mut); font-size:12px; margin:0 0 10px; }
+  .msg { margin:10px 0; max-width:92%; }
+  .msg.me { margin-left:auto; background:var(--acc); color:#0b0d12; border-radius:14px 14px 4px 14px; padding:8px 12px; white-space:pre-wrap; word-wrap:break-word; }
+  .msg.bot { background:var(--card); border:1px solid var(--line); border-radius:14px 14px 14px 4px; padding:8px 12px; word-wrap:break-word; overflow-x:auto; }
+  .msg.bot p { margin:6px 0; } .msg.bot pre { margin:6px 0; } .msg.bot code { font:13px ui-monospace, monospace; }
+  .msg.bot table { border-collapse:collapse; font-size:14px; } .msg.bot th, .msg.bot td { border:1px solid var(--line); padding:4px 8px; }
+  .msg.bot a { color:var(--acc); }
+  .meta { color:var(--mut); font-size:12px; margin-top:6px; display:flex; gap:12px; align-items:center; }
+  .meta button { padding:2px 10px; font-size:12px; }
+  .line { color:var(--mut); font-size:12px; font-family:ui-monospace, monospace; margin:2px 0; word-break:break-all; }
+  .line.err { color:var(--err); }
+  .composer { position:sticky; bottom:0; background:var(--bg); padding:8px 0; border-top:1px solid var(--line); }
+  .composer textarea { min-height:70px; }
+  .chip { color:var(--acc); font-size:13px; margin-bottom:6px; }
+  .opts { display:flex; gap:14px; align-items:center; margin:8px 0; color:var(--mut); font-size:13px; }
+  .opts input { width:auto; }
+  .err-text { color:var(--err); font-size:13px; margin:6px 0; }
 </style>
 </head>
 <body>
-<header><h1>Botlar</h1><button class="pri" id="add">+ Yeni</button></header>
+<header><h1>Botlar</h1><button id="all"></button></header>
 <main id="list"></main>
 
-<div class="sheet" id="edit">
-  <header><button id="back">‹ Geri</button><b id="etitle"></b><button class="pri" id="save">Kaydet</button></header>
+<div class="sheet" id="chat">
+  <header><button id="back">‹ Geri</button><b id="ctitle"></b>
+    <label class="sw" title="Duraklat"><input type="checkbox" id="pause"><span></span></label></header>
   <main>
-    <label>Ad</label><input id="f-name" maxlength="100">
-    <label>Prompt</label><textarea id="f-prompt" placeholder="Bot ne yapsın?"></textarea>
-    <div class="row">
-      <div><label>Sıklık</label><select id="f-freq">
-        <option value="hourly">Saatlik</option><option value="daily">Günlük</option>
-        <option value="weekly">Haftalık</option><option value="monthly">Aylık</option></select></div>
-      <div><label>Saat</label><input id="f-time" type="time" value="09:00"></div>
+    <p class="hint">Talimat değişiklikleri yeni sohbette geçerli olur</p>
+    <div id="msgs"></div>
+    <div class="composer">
+      <div class="chip" id="chip" hidden></div>
+      <textarea id="text" maxlength="20000" placeholder="Mesaj yaz…"></textarea>
+      <div class="opts"><label style="margin:0"><input type="checkbox" id="newses"> Yeni sohbet</label></div>
+      <div class="err-text" id="cerr"></div>
+      <div class="row"><button class="danger" id="stop" hidden>Durdur</button><button class="pri" id="send">Gönder</button></div>
     </div>
-    <div id="dayw"><label>Gün</label><select id="f-dayw">
-      <option value="1">Pazartesi</option><option value="2">Salı</option><option value="3">Çarşamba</option><option value="4">Perşembe</option>
-      <option value="5">Cuma</option><option value="6">Cumartesi</option><option value="0">Pazar</option></select></div>
-    <div id="daym"><label>Ayın günü (1-28)</label><input id="f-daym" type="number" min="1" max="28" value="1"></div>
-    <label>Çalışma klasörü (opsiyonel, örn. ~/accountant)</label><input id="f-cwd" placeholder="~">
-    <div class="actions">
-      <button id="runnow">▶ Şimdi çalıştır</button>
-      <button class="danger" id="del">Sil</button>
-    </div>
-    <h2>Geçmiş</h2><div class="runs" id="runs"></div>
   </main>
 </div>
 
-<div class="sheet" id="out">
-  <header><button id="oback">‹ Geri</button><b id="otitle"></b><span></span></header>
-  <main><pre id="otext"></pre></main>
+<div class="sheet" id="run">
+  <header><button id="rback">‹ Geri</button><b id="rtitle"></b><span></span></header>
+  <main><h2>Prompt</h2><pre id="rprompt"></pre><h2>Olaylar</h2><div id="revents"></div></main>
 </div>
 
-<script>
-const $ = id => document.getElementById(id);
-const DAYS = ['Pazar','Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi'];
-let tasks = [], cur = null, tz = '';
-const pad = n => String(n).padStart(2, '0');
-const when = iso => iso ? new Date(iso).toLocaleString('tr-TR', { weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }) : '—';
-const sched = t => { const hm = pad(t.hour) + ':' + pad(t.minute);
-  return { hourly: `Her saat :${pad(t.minute)}`, daily: `Her gün ${hm}`, weekly: `Her ${DAYS[t.day]} ${hm}`, monthly: `Her ayın ${t.day}. günü ${hm}` }[t.freq]; };
-const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-
-async function api(path, opts = {}) {
-  const r = await fetch('/api/tasks' + path, { ...opts, headers: { 'content-type': 'application/json' } });
-  const ct = r.headers.get('content-type') || '';
-  const data = ct.includes('json') ? await r.json() : await r.text();
-  if (!r.ok) { alert('Hata: ' + (data.error || data)); throw new Error(data.error); }
-  return data;
-}
-
-async function load() {
-  const d = await api('');
-  tasks = d.tasks; tz = d.tz;
-  const list = $('list'); list.replaceChildren();
-  if (!tasks.length) list.append(el('div', 'empty', 'Henüz bot yok'));
-  for (const t of tasks) {
-    const c = el('div', 'card'), b = el('div', 'body');
-    b.append(el('div', 'name', t.name), el('div', 'sub', sched(t) + (t.enabled ? ' · sonraki: ' + when(t.next) : ' · kapalı')));
-    const st = el('div', 'sub'); const dot = el('span', 'dot ' + (t.running ? 'run' : t.last?.status || ''));
-    st.append(dot, t.running ? 'çalışıyor…' : t.last ? 'son: ' + when(t.last.at) : (t.prompt.trim() ? 'hiç çalışmadı' : 'prompt boş'));
-    b.append(st); b.onclick = () => open(t);
-    const sw = el('label', 'sw'), inp = el('input'); inp.type = 'checkbox'; inp.checked = t.enabled;
-    inp.onchange = async () => { await api('/' + t.id, { method:'PUT', body: JSON.stringify(form(t, { enabled: inp.checked })) }); load(); };
-    sw.append(inp, el('span')); c.append(b, sw); list.append(c);
-  }
-  if (cur) { const t = tasks.find(x => x.id === cur.id); if (t) { cur = t; $('runnow').disabled = t.running; } }
-}
-
-const form = (t, over = {}) => ({ name:t.name, prompt:t.prompt, freq:t.freq, time: pad(t.hour)+':'+pad(t.minute), day:t.day, cwd:t.cwd, enabled:t.enabled, ...over });
-function showDays() { $('dayw').style.display = $('f-freq').value === 'weekly' ? '' : 'none'; $('daym').style.display = $('f-freq').value === 'monthly' ? '' : 'none'; }
-$('f-freq').onchange = showDays;
-
-function open(t) {
-  cur = t;
-  $('etitle').textContent = t ? t.name : 'Yeni bot';
-  $('f-name').value = t?.name || ''; $('f-prompt').value = t?.prompt || '';
-  $('f-freq').value = t?.freq || 'daily'; $('f-time').value = t ? pad(t.hour)+':'+pad(t.minute) : '09:00';
-  $('f-dayw').value = t?.freq === 'weekly' ? t.day : 1; $('f-daym').value = t?.freq === 'monthly' ? t.day : 1;
-  $('f-cwd').value = t?.cwd || '';
-  $('runnow').style.display = $('del').style.display = t ? '' : 'none';
-  $('runnow').disabled = !!t?.running;
-  showDays(); $('edit').classList.add('open'); scrollTo(0, 0);
-  loadRuns();
-}
-async function loadRuns() {
-  const box = $('runs'); box.replaceChildren();
-  if (!cur) return;
-  const runs = await api('/' + cur.id + '/runs');
-  if (!runs.length) box.append(el('div', 'empty', 'Henüz çalışma yok'));
-  for (const f of runs) {
-    const iso = f.replace(/\.md$/, '').replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z/, 'T$1:$2:$3.$4Z');
-    const c = el('div', 'card'); c.append(el('div', 'name', when(iso)));
-    c.onclick = async () => { $('otitle').textContent = when(iso); $('otext').textContent = await api('/' + cur.id + '/runs/' + f); $('out').classList.add('open'); scrollTo(0,0); };
-    box.append(c);
-  }
-}
-
-$('add').onclick = () => open(null);
-$('back').onclick = () => { $('edit').classList.remove('open'); cur = null; load(); };
-$('oback').onclick = () => $('out').classList.remove('open');
-$('save').onclick = async () => {
-  const freq = $('f-freq').value;
-  const b = { name: $('f-name').value, prompt: $('f-prompt').value, freq, time: $('f-time').value,
-    day: freq === 'weekly' ? +$('f-dayw').value : freq === 'monthly' ? +$('f-daym').value : 0,
-    cwd: $('f-cwd').value.trim(), enabled: cur ? cur.enabled : true };
-  cur = cur ? await api('/' + cur.id, { method:'PUT', body: JSON.stringify(b) }) : await api('', { method:'POST', body: JSON.stringify(b) });
-  $('etitle').textContent = cur.name; $('runnow').style.display = $('del').style.display = '';
-  await load(); loadRuns();
-};
-$('runnow').onclick = async () => { await api('/' + cur.id + '/run', { method:'POST' }); $('runnow').disabled = true; load(); };
-$('del').onclick = async () => { if (!confirm(cur.name + ' silinsin mi? Geçmişi de silinir.')) return; await api('/' + cur.id, { method:'DELETE' }); $('back').onclick(); };
-
-// poll while anything runs, refresh history when a run finishes
-let wasRunning = false;
-setInterval(async () => { const any = tasks.some(t => t.running); if (any || wasRunning) { await load(); if (wasRunning && !tasks.some(t => t.running)) loadRuns(); } wasRunning = any; }, 4000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-load();
-</script>
+<script type="module" src="app.js"></script>
 </body>
 </html>
