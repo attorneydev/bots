@@ -2,13 +2,14 @@
 // Run units are systemd units and keep running when this process stops; the next start re-attaches.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadConfig } from './lib/config.js';
 import { execP } from './lib/exec.js';
 import { createEngine as realEngine } from './lib/engine.js';
 import { createCtlServer, handleCtl } from './lib/ctl.js';
 import { createHttpServer } from './lib/http.js';
 
-const DIR = path.dirname(new URL(import.meta.url).pathname);
+const DIR = path.dirname(fileURLToPath(import.meta.url));
 
 // Order matters: the listening port is the single-instance lock, so bind it BEFORE touching ctl sockets or
 // starting the engine (recovery, scheduler). A second instance fails here and changes nothing.
@@ -17,11 +18,16 @@ export async function startServer({ cfg, exec = execP, createEngine = realEngine
   let ctl = null;
   const engine = createEngine({ cfg, exec, onReload: names => ctl?.sync(names) });
   const srv = createHttpServer({ engine, cfg, publicDir });
-  await new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(cfg.port, '127.0.0.1', resolve); });
+  await new Promise((resolve, reject) => {
+    srv.once('error', reject);
+    srv.listen(cfg.port, '127.0.0.1', () => { srv.off('error', reject); resolve(); });
+  });
+  srv.on('error', e => console.error(`http: ${e.message}`)); // runtime errors must never be unhandled
   try {
     ctl = createCtlServer({ cfg, names: engine.names(), handle: (bot, req) => handleCtl(bot, req, engine.ctlContext()) });
     await engine.start(); // reload() inside calls onReload -> ctl.sync
   } catch (e) {
+    engine.close();
     srv.close();
     await ctl?.close().catch(() => {});
     throw e;
@@ -54,6 +60,10 @@ async function main() {
   process.on('SIGINT', stop);
 }
 
-if (process.argv[1] === new URL(import.meta.url).pathname) {
+// realpath on both sides: symlinked (/opt/bots/current) or percent-encoded paths must still start the server
+const isEntry = () => {
+  try { return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; }
+};
+if (isEntry()) {
   main().catch(e => { console.error(`bots: fatal: ${e.stack || e}`); process.exit(1); });
 }

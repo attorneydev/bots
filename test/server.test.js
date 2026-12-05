@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,4 +27,14 @@ test('second instance on a taken port exits without touching ctl sockets or star
   assert.ok(!fs.existsSync(path.join(cfg.serverDir, 'server.pid')));
   holder.close();
   fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('entrypoint guard works through a symlink (main runs, not a silent exit 0)', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bots-link-'));
+  const link = path.join(tmp, 'server.js');
+  fs.symlinkSync(path.resolve('server.js'), link);
+  const r = spawnSync('node', [link], { env: { PATH: process.env.PATH, PORT: 'bad' }, encoding: 'utf8' });
+  fs.rmSync(tmp, { recursive: true, force: true });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /PORT must be/);
 });
