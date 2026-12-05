@@ -1,0 +1,29 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startServer } from '../server.js';
+import { loadConfig } from '../lib/config.js';
+
+test('second instance on a taken port exits without touching ctl sockets or starting the engine', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bots-srv-'));
+  const holder = net.createServer();
+  await new Promise(r => holder.listen(0, '127.0.0.1', r));
+  const port = holder.address().port;
+  const cfg = loadConfig({ BOTS_DATA: path.join(tmp, 'data'), BOTS_HOME: path.join(tmp, 'home'), PORT: String(port) });
+  const sock = path.join(cfg.ctlDir, 'news', 'bots.sock');
+  fs.mkdirSync(path.dirname(sock), { recursive: true });
+  fs.writeFileSync(sock, 'live'); // stands in for the first instance's socket
+  const ino = fs.statSync(sock).ino;
+  let started = 0;
+  const fake = { names: () => ['news'], start: async () => { started++; }, close() {}, ctlContext: () => ({}) };
+  await assert.rejects(startServer({ cfg, createEngine: () => fake }), /EADDRINUSE/);
+  assert.equal(started, 0);
+  assert.equal(fs.statSync(sock).ino, ino);
+  assert.equal(fs.readFileSync(sock, 'utf8'), 'live');
+  assert.ok(!fs.existsSync(path.join(cfg.serverDir, 'server.pid')));
+  holder.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});

@@ -26,8 +26,10 @@ store.save(live);
 let port, srv, cfg;
 const subs = new Set();
 const calls = [];
+let pausedFlag = false;
 const engine = {
   names: () => ['news'],
+  pausedAll: () => pausedFlag,
   bots: () => [{ name: 'news' }],
   errors: () => [],
   bot: n => (n === 'news' ? { bot: { name: 'news' }, schedules: [], runs: [] } : null),
@@ -80,11 +82,11 @@ test('GET with right Host works; wrong Host is 421', async () => {
 });
 
 test('state: paused is a boolean', async () => {
-  fs.writeFileSync(path.join(tmp, 'paused.json'), '{"all":true,"bots":[]}');
+  pausedFlag = true;
   const j = (await req('GET', '/api/state')).json();
   assert.equal(j.paused, true);
   assert.equal(j.tz, 'UTC');
-  fs.rmSync(path.join(tmp, 'paused.json'));
+  pausedFlag = false;
   assert.equal((await req('GET', '/api/state')).json().paused, false);
 });
 
@@ -176,4 +178,51 @@ test('static files and traversal guard', async () => {
   assert.equal((await req('GET', '/..%2Fsecret.txt')).status, 404);
   assert.equal((await req('GET', '/../secret.txt')).status, 404);
   assert.equal((await req('GET', '/%zz')).status, 404);
+});
+
+test('SSE route rejects extra path segments', async () => {
+  assert.equal((await req('GET', `/api/runs/news/${done.id}/events/x`)).status, 404);
+  assert.equal((await req('GET', `/api/runs/news/${done.id}/events/`)).status, 404);
+});
+
+test('http layer alone rejects bad run ids (engine does not validate)', async () => {
+  const seen = [];
+  const lax = { ...engine, runView: (b, id) => { seen.push(id); return { id, bot: b, status: 'done' }; }, events: () => [], stop: () => ({ ok: true }) };
+  const s2 = createHttpServer({ engine: lax, cfg, publicDir: pub, store });
+  await new Promise(r => s2.listen(0, '127.0.0.1', r));
+  const p2 = s2.address().port;
+  const get = (m, p, h = GOOD, b) => new Promise(res => {
+    const r = http.request({ port: p2, host: '127.0.0.1', method: m, path: p, headers: h }, x => { x.resume(); x.on('end', () => res(x.statusCode)); });
+    r.end(b);
+  });
+  assert.equal(await get('GET', '/api/runs/news/..%2F..%2Fx'), 404);
+  assert.equal(await get('GET', '/api/runs/news/..%2F..%2Fx/events'), 404);
+  assert.equal(await get('POST', '/api/runs/news/..%2Fx/stop', POST, '{}'), 404);
+  assert.equal(await get('GET', '/api/runs/news/20260101-000000-abcd'), 200);
+  assert.deepEqual(seen, ['20260101-000000-abcd']);
+  s2.closeAllConnections(); s2.close();
+});
+
+test('tsUser enforced over http', async () => {
+  const s2 = createHttpServer({ engine, cfg: { ...cfg, tsUser: 'me@x' }, publicDir: pub, store });
+  await new Promise(r => s2.listen(0, '127.0.0.1', r));
+  const get = h => new Promise(res => {
+    const r = http.request({ port: s2.address().port, host: '127.0.0.1', path: '/api/state', headers: h }, x => { x.resume(); x.on('end', () => res(x.statusCode)); });
+    r.end();
+  });
+  assert.equal(await get(GOOD), 403);
+  assert.equal(await get({ ...GOOD, 'tailscale-user-login': 'other@x' }), 403);
+  assert.equal(await get({ ...GOOD, 'tailscale-user-login': 'me@x' }), 200);
+  s2.closeAllConnections(); s2.close();
+});
+
+test('SSE client disconnect unsubscribes', async () => {
+  subs.clear();
+  const r = http.request({ port, host: '127.0.0.1', path: `/api/runs/news/${live.id}/events`, headers: GOOD });
+  r.on('error', () => {});
+  await new Promise(res => { r.on('response', x => { x.resume(); res(); }); r.end(); });
+  assert.equal(subs.size, 1);
+  r.destroy();
+  for (let i = 0; i < 50 && subs.size; i++) await new Promise(x => setTimeout(x, 20));
+  assert.equal(subs.size, 0);
 });
