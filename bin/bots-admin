@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+// Operator CLI. Runs as the server user; calls sudo itself per step. Never run as root.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { loadConfig } from '../lib/config.js';
+import * as A from '../lib/admin.js';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const tpl = path.join(root, 'templates');
+const args = process.argv.slice(2);
+const flag = (n) => { const i = args.indexOf(n); return i < 0 ? null : args.splice(i, 2)[1] ?? null; };
+const has = (n) => { const i = args.indexOf(n); if (i < 0) return false; args.splice(i, 1); return true; };
+const dry = has('--dry-run');
+const yes = has('--yes');
+const description = flag('--description');
+const preset = flag('--preset');
+const [cmd, name] = args;
+
+if (process.getuid() === 0) { console.error('bots-admin must not run as root; it calls sudo itself'); process.exit(1); }
+const cfg = loadConfig(process.env);
+const die = (m) => { console.error(m); process.exit(1); };
+
+const sudo = (argv, { okCodes = [0] } = {}) => {
+  console.log('+ sudo', argv.join(' '));
+  if (dry) return '';
+  try { return execFileSync(cfg.sudo, argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }); }
+  catch (e) { if (okCodes.includes(e.status)) return e.stdout || ''; throw e; }
+};
+const local = (label, fn) => { console.log('+ (local)', label); if (!dry) fn(); };
+const hup = () => {
+  if (dry) return;
+  try { process.kill(parseInt(fs.readFileSync(path.join(cfg.serverDir, 'server.pid'), 'utf8'), 10), 'SIGHUP'); } catch { /* best effort */ }
+};
+
+try {
+  switch (cmd) {
+    case 'init':
+      A.initSteps(cfg).forEach(s => sudo(s));
+      local(`copy _common.md to ${cfg.home}`, () => A.initLocal(cfg, tpl));
+      break;
+    case 'install': {
+      const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+      A.installSteps(cfg, root, stamp).forEach(s => sudo(s));
+      break;
+    }
+    case 'claude-update': {
+      const vdir = path.join(os.homedir(), '.local/share/claude/versions');
+      const v = A.newestVersion(vdir);
+      if (!v) die(`no claude versions in ${vdir}`);
+      let current = null;
+      try { current = path.basename(fs.readlinkSync(path.join(cfg.claudeBinDir, 'claude'))); } catch { /* none yet */ }
+      if (current === v) { console.log(`claude ${v} already current`); break; }
+      A.claudeUpdateSteps(cfg, v, path.join(vdir, v)).forEach(s => sudo(s));
+      break;
+    }
+    case 'create':
+      if (!name) die('usage: create <name> --description D [--preset research|ops]');
+      if (!description) die('--description is required');
+      A.createSteps(cfg, name); // validates the name before anything runs
+      A.createSteps(cfg, name).forEach(s => sudo(s));
+      local(`write ${cfg.home}/${name}/bot.json and CLAUDE.md`, () => A.createLocal(cfg, name, { description, preset }, tpl));
+      hup();
+      break;
+    case 'trash':
+      A.trashSteps(cfg, name).forEach(s => sudo(s));
+      local(`move ${cfg.home}/${name} to _trash`, () => A.trashLocal(cfg, name));
+      hup();
+      break;
+    case 'restore':
+      local(`move _trash/${name} back`, () => A.restoreLocal(cfg, name));
+      hup();
+      break;
+    case 'purge': {
+      if (!yes) die('purge is irreversible: add --yes');
+      A.purgeSteps(cfg, name);
+      if (!dry && !fs.existsSync(path.join(cfg.home, '_trash', name))) die(`${name} is not in _trash; trash it first`);
+      A.purgeSteps(cfg, name).forEach(s => sudo(s, { okCodes: s[0] === 'pkill' ? [0, 1] : [0] }));
+      local('remove ctl dir, trash, runs, schedules', () => A.purgeLocal(cfg, name));
+      const left = sudo(A.purgeFindStep(cfg, name));
+      if (left.trim()) die(`files still owned by bot-${name}; not removing the user:\n${left}`);
+      sudo(A.purgeUserdelStep(name));
+      hup();
+      break;
+    }
+    case 'list': {
+      if (dry) break;
+      for (const d of fs.readdirSync(cfg.home, { withFileTypes: true })) if (d.isDirectory() && !d.name.startsWith('_')) console.log(d.name);
+      const t = path.join(cfg.home, '_trash');
+      if (fs.existsSync(t)) for (const d of fs.readdirSync(t)) console.log(`${d} (trashed)`);
+      break;
+    }
+    default:
+      die('usage: bots-admin init|install|claude-update|create|trash|restore|purge|list [--dry-run]');
+  }
+} catch (e) {
+  die(`error: ${e.message}`);
+}

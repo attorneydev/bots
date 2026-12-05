@@ -1,0 +1,119 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { loadConfig } from '../lib/config.js';
+import {
+  initSteps, initLocal, installSteps, claudeUpdateSteps, newestVersion, createSteps, createLocal,
+  trashSteps, trashLocal, restoreLocal, purgeSteps, purgeFindStep, purgeUserdelStep, purgeLocal,
+} from '../lib/admin.js';
+
+const cfg = loadConfig({ BOTS_HOME: '/h', BOTS_DATA: '/d', BOTS_SECRETS: '/s', BOTS_OPT: '/o' });
+const U = cfg.serverUser;
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'adm-'));
+
+test('initSteps argv', () => {
+  assert.deepEqual(initSteps(cfg), [
+    ['install', '-d', '-o', 'root', '-g', 'root', '-m', '755', '/d', '/o', '/o/claude', '/o/claude/versions', '/o/claude/bin'],
+    ['install', '-d', '-o', U, '-g', U, '-m', '700', '/h'],
+    ['install', '-d', '-o', U, '-g', U, '-m', '700', '/d/_server'],
+    ['install', '-d', '-o', U, '-g', U, '-m', '711', '/d/_ctl'],
+  ]);
+});
+
+test('installSteps argv', () => {
+  assert.deepEqual(installSteps(cfg, '/src', '20261205'), [
+    ['install', '-d', '-o', 'root', '-g', 'root', '-m', '755', '/o/rel-20261205', '/o/rel-20261205/bin'],
+    ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/claude-wrap.sh', '/o/rel-20261205/claude-wrap.sh'],
+    ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/guard.mjs', '/o/rel-20261205/guard.mjs'],
+    ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/bin/bots', '/o/rel-20261205/bin/bots'],
+    ['ln', '-sfn', 'rel-20261205', '/o/current.tmp'],
+    ['mv', '-T', '/o/current.tmp', '/o/current'],
+  ]);
+});
+
+test('claudeUpdateSteps argv and newestVersion', () => {
+  assert.deepEqual(claudeUpdateSteps(cfg, '2.1.337', '/x/2.1.337'), [
+    ['install', '-o', 'root', '-g', 'root', '-m', '755', '/x/2.1.337', '/o/claude/versions/2.1.337'],
+    ['ln', '-sfn', '/o/claude/versions/2.1.337', '/o/claude/bin/claude.tmp'],
+    ['mv', '-T', '/o/claude/bin/claude.tmp', '/o/claude/bin/claude'],
+  ]);
+  const d = tmp();
+  for (const v of ['2.1.9', '2.1.337', '2.1.40']) fs.writeFileSync(path.join(d, v), '');
+  assert.equal(newestVersion(d), '2.1.337');
+});
+
+test('createSteps argv and name validation', () => {
+  assert.deepEqual(createSteps(cfg, 'my-bot'), [
+    ['useradd', '--system', '--user-group', '--home-dir', '/d/my-bot', '--no-create-home', '--shell', '/usr/sbin/nologin', 'bot-my-bot'],
+    ['install', '-d', '-o', 'bot-my-bot', '-g', 'bot-my-bot', '-m', '700', '/d/my-bot'],
+    ['install', '-d', '-o', 'bot-my-bot', '-g', 'bot-my-bot', '-m', '700', '/d/my-bot/claude'],
+    ['install', '-d', '-o', 'bot-my-bot', '-g', 'bot-my-bot', '-m', '700', '/d/my-bot/memory'],
+    ['install', '-d', '-o', U, '-g', 'bot-my-bot', '-m', '2710', '/d/_ctl/my-bot'],
+  ]);
+  assert.throws(() => createSteps(cfg, 'Bad'));
+  assert.throws(() => createSteps(cfg, '_x'));
+  assert.throws(() => purgeSteps(cfg, '../x'));
+});
+
+test('trash/restore', () => {
+  assert.deepEqual(trashSteps(cfg, 'a1'), [['systemctl', 'stop', 'bots-a1-*.service']]);
+  const home = tmp();
+  const c = { ...cfg, home };
+  fs.mkdirSync(path.join(home, 'a1'));
+  trashLocal(c, 'a1');
+  assert.ok(fs.existsSync(path.join(home, '_trash', 'a1')));
+  fs.mkdirSync(path.join(home, 'a1'));
+  assert.throws(() => restoreLocal(c, 'a1'), /exists/);
+  fs.rmdirSync(path.join(home, 'a1'));
+  restoreLocal(c, 'a1');
+  assert.ok(fs.existsSync(path.join(home, 'a1')));
+  fs.mkdirSync(path.join(home, '_trash', 'a1'), { recursive: true });
+  assert.throws(() => trashLocal(c, 'a1'), /exists/);
+});
+
+test('purge steps stay inside allowed paths', () => {
+  const s = purgeSteps(cfg, 'a1');
+  assert.deepEqual(s, [
+    ['systemctl', 'stop', 'bots-a1-*.service'],
+    ['pkill', '-KILL', '-u', 'bot-a1'],
+    ['rm', '-rf', '--one-file-system', '/d/a1'],
+  ]);
+  assert.deepEqual(purgeFindStep(cfg, 'a1'), ['find', '/srv/apps', '/home', '/tmp', '/var/tmp', '/dev/shm', '-xdev', '-user', 'bot-a1', '-print']);
+  assert.deepEqual(purgeUserdelStep('a1'), ['userdel', 'bot-a1']);
+});
+
+test('purgeLocal removes ctl, trash, schedules; refuses non-trashed existing home', () => {
+  const home = tmp(), data = tmp();
+  const c = { ...cfg, home, data, ctlDir: path.join(data, '_ctl'), serverDir: path.join(data, '_server') };
+  fs.mkdirSync(path.join(c.ctlDir, 'a1'), { recursive: true });
+  fs.mkdirSync(path.join(home, '_trash', 'a1'), { recursive: true });
+  fs.mkdirSync(path.join(c.serverDir, 'schedules'), { recursive: true });
+  fs.mkdirSync(path.join(c.serverDir, 'runs', 'a1'), { recursive: true });
+  fs.writeFileSync(path.join(c.serverDir, 'schedules', 'a1.json'), '[]');
+  purgeLocal(c, 'a1');
+  assert.ok(!fs.existsSync(path.join(c.ctlDir, 'a1')));
+  assert.ok(!fs.existsSync(path.join(home, '_trash', 'a1')));
+  assert.ok(!fs.existsSync(path.join(c.serverDir, 'schedules', 'a1.json')));
+  assert.ok(!fs.existsSync(path.join(c.serverDir, 'runs', 'a1')));
+  fs.mkdirSync(path.join(home, 'a1'));
+  assert.throws(() => purgeLocal(c, 'a1'), /not trashed/);
+});
+
+test('createLocal writes valid templates once; initLocal copies _common.md if missing', () => {
+  const home = tmp();
+  const c = { ...cfg, home };
+  const tpl = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'templates');
+  createLocal(c, 'a1', { description: 'Daily "report"', preset: 'ops' }, tpl);
+  const j = JSON.parse(fs.readFileSync(path.join(home, 'a1', 'bot.json'), 'utf8'));
+  assert.equal(j.description, 'Daily "report"');
+  assert.equal(j.preset, 'ops');
+  assert.match(fs.readFileSync(path.join(home, 'a1', 'CLAUDE.md'), 'utf8'), /a1/);
+  fs.writeFileSync(path.join(home, 'a1', 'CLAUDE.md'), 'mine');
+  createLocal(c, 'a1', { description: 'x' }, tpl);
+  assert.equal(fs.readFileSync(path.join(home, 'a1', 'CLAUDE.md'), 'utf8'), 'mine');
+  assert.throws(() => createLocal(c, 'b1', { description: 'x', preset: 'browser' }, tpl));
+  initLocal(c, tpl);
+  assert.match(fs.readFileSync(path.join(home, '_common.md'), 'utf8'), /spoken-friendly/);
+});
