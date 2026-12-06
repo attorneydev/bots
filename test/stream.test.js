@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
 import { createParser, parseAll, outcome } from '../lib/stream.js';
 
 const L = (o) => JSON.stringify(o) + '\n';
@@ -70,14 +71,19 @@ test('outcome', () => {
   assert.equal(o.result.text, 'answer');
 });
 
-import fs from 'node:fs';
 
 test('auth failure fixture sets authFailed', () => {
-  assert.equal(outcome(parseAll(fs.readFileSync('test/fixtures/auth-fail.jsonl', 'utf8'))).authFailed, true);
+  assert.equal(outcome(parseAll(fs.readFileSync(new URL('./fixtures/auth-fail.jsonl', import.meta.url), 'utf8'))).authFailed, true);
   assert.equal(outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: false, result: 'ok' }))).authFailed, false);
   // no bare 401 rule
   assert.equal(outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: true, result: 'Tool failed: HTTP 401 from example.com' }))).authFailed, false);
   const evs = parseAll(L({ type: 'assistant', error: 'rate_limit', message: { content: [] } }));
   assert.deepEqual(evs, [{ type: 'api_error', error: 'rate_limit' }]);
   assert.equal(outcome(evs).authFailed, false);
+});
+
+test('the fixture result text alone is detected; an error line without content is kept', () => {
+  const text = parseAll(fs.readFileSync(new URL('./fixtures/auth-fail.jsonl', import.meta.url), 'utf8')).findLast(e => e.type === 'result').text;
+  assert.equal(outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: true, result: text }))).authFailed, true);
+  assert.deepEqual(parseAll(L({ type: 'assistant', error: 'authentication_failed' })), [{ type: 'api_error', error: 'authentication_failed' }]);
 });

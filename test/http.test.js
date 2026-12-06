@@ -263,6 +263,9 @@ test('GET /health: host only, 503 when not ok, no api gates', async () => {
   const g2 = p => new Promise(res => { http.request({ port: s2.address().port, host: '127.0.0.1', path: p, headers: GOOD }, x => { x.resume(); res(x.statusCode); }).end(); });
   hv.ok = true;
   assert.equal(await g2('/health'), 200);
+  engine.health = () => { throw new Error('boom'); };
+  const origErr = console.error; console.error = () => {};
+  try { assert.equal((await get('GET', GOOD))[0], 500); } finally { console.error = origErr; }
   assert.equal(await g2('/api/state'), 403);
   s2.closeAllConnections(); s2.close();
 });

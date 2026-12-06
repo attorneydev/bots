@@ -476,6 +476,21 @@ test('health authOk follows the latest decisive run and survives a new engine', 
   assert.equal(t.engine.health().authOk, true);
 });
 
+test('health authOk stays false after an interrupted run and a non-auth error run', async () => {
+  const t = mk();
+  const run = async (i, text) => {
+    const r = t.engine.submit('alpha', { prompt: 'x' });
+    await until(() => t.started.length === i + 1);
+    await t.finish(i, text);
+    await until(() => t.status('alpha', r.run.id) !== 'running');
+    await wait(5);
+  };
+  await run(0, AUTH);
+  await run(1, '');
+  await run(2, line({ type: 'result', subtype: 'success', is_error: true, result: 'Tool failed: HTTP 500', num_turns: 1 }));
+  assert.equal(t.engine.health().authOk, false);
+});
+
 test('health reports running, queued and a fresh tick', async () => {
   let at = new Date('2026-12-06T10:00:00Z');
   const t = mk({ env: { BOTS_MAX_PARALLEL: '1' }, now: () => at });
