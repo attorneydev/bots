@@ -12,17 +12,48 @@ export async function api(path, body) {
   return data;
 }
 
+// Inline SVG icons (24x24 grid). [paths, stroke width, filled?]
+const ICONS = {
+  back: ['M15 5l-7 7 7 7', 2], chev: ['M9 6l6 6-6 6', 2.4], dots: ['M5 12h.01M12 12h.01M19 12h.01', 3.6],
+  send: ['M12 19V5M5 12l7-7 7 7', 2.4], stop: ['M8 5h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z', 0, 1],
+  plus: ['M12 5v14M5 12h14', 2.4], pause: ['M8 5v14M16 5v14', 3.4], play: ['M7 4.5v15l12-7.5z', 0, 1],
+  clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', 2], check: ['M5 12.5l4.5 4.5L19 7.5', 2.4],
+  tool: ['M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-2.4z', 2],
+  spark: ['M12 3l2.2 5.3L20 9l-4.4 3.9L17 19l-5-3-5 3 1.4-6.1L4 9l5.8-.7z', 2],
+};
+export function icon(name, size = 20) {
+  const [d, sw, fill] = ICONS[name];
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true', fill: fill ? 'currentColor' : 'none',
+    stroke: fill ? 'none' : 'currentColor', 'stroke-width': sw, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) s.setAttribute(k, v);
+  p.setAttribute('d', d); s.append(p);
+  return s;
+}
+// <button data-icon="back"> gets its icon prepended.
+for (const n of document.querySelectorAll('[data-icon]')) n.prepend(icon(n.dataset.icon, +n.dataset.size || 22));
+
+// Avatar colour pairs [background, letter]; picked by a stable hash of the bot name.
+const PAIRS = [['#20264A', '#A5AEFF'], ['#12332D', '#6EE7B7'], ['#3A2412', '#FDBA74'], ['#2B2140', '#C4B5FD']];
+export function paintAvatar(node, name) {
+  let h = 0;
+  for (const c of name) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  const [bg, fg] = PAIRS[h % PAIRS.length];
+  node.textContent = ([...name][0] || '?').toUpperCase(); node.style.background = bg; node.style.color = fg;
+  return node;
+}
+export const avatar = (name, cls = 'av') => paintAvatar(el('div', cls), name);
+
 // Full-screen panel with a back button. Created once per id; open()/close() toggle it.
 export function sheet(id, title) {
   let s = $(id);
   if (!s) {
     s = el('div', 'sheet'); s.id = id;
-    const back = el('button', null, '‹ Geri'); back.onclick = () => s.classList.remove('open');
-    const h = el('header'); h.append(back, el('b', 'grow', title), el('span'));
+    const back = el('button', 'icon-btn'); back.setAttribute('aria-label', 'Geri'); back.append(icon('back', 22)); back.onclick = () => s.classList.remove('open');
+    const h = el('header', 'bar'); h.append(back, el('b', 'title', title));
     s.append(h, el('main'));
     document.body.append(s);
   }
-  return { main: s.querySelector('main'), open: () => { s.classList.add('open'); scrollTo(0, 0); }, close: () => s.classList.remove('open') };
+  return { main: s.querySelector('main'), open: () => { s.classList.add('open'); s.scrollTop = 0; }, close: () => s.classList.remove('open') };
 }
 
 // Entries of the header "⋯" menu: menu(label, onOpen).
@@ -32,7 +63,7 @@ $('more').onclick = () => {
   const m = sheet('menu', 'Menü');
   const list = el('div');
   for (const e of entries) {
-    const b = el('button', 'menu-item', e.label);
+    const b = el('button', 'menu-item'); b.append(el('span', null, e.label), icon('chev', 18));
     b.onclick = () => { m.close(); e.onOpen(); };
     list.append(b);
   }

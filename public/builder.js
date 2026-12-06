@@ -1,11 +1,11 @@
 // New-bot builder: menu entry + a card under builder messages that carry a ```bot-draft block.
-import { $, el, api, menu, hooks, nav } from './core.js';
+import { $, el, api, menu, hooks, nav, icon } from './core.js';
 import { extractDraft } from './draft.js';
 
 const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const FREQ = { hourly: 'Her saat', daily: 'Her gün', weekly: 'Her hafta', monthly: 'Her ay' };
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const PRESETS = [['research', 'research (araştırır, dosya okur/yazar)'], ['ops', 'ops (kendi alanında komut çalıştırabilir)']];
+const PRESETS = [['research', 'Araştırma', 'Araştırır, dosya okur ve yazar.'], ['ops', 'Operasyon', 'Kendi alanında komut çalıştırabilir.']];
 
 const entryText = e => {
   if (!e || typeof e !== 'object' || !FREQ[e.freq] || typeof e.time !== 'string') throw new Error('bad entry');
@@ -20,21 +20,32 @@ const schedText = s => {
 
 const cards = new Map(); // run id -> { card, go, at }: re-attached on every re-render so typed text survives
 
+let uid = 0;
 function field(label, input) {
-  const l = el('label', 'sub', label); l.style.display = 'block'; l.style.width = '100%';
-  input.setAttribute('aria-label', label); input.style.width = '100%'; input.style.boxSizing = 'border-box';
-  l.append(input);
-  return l;
+  const f = el('div', 'f'), l = el('label', null, label);
+  input.id = 'bd' + (++uid); l.htmlFor = input.id;
+  f.append(l, input);
+  return f;
 }
+const pair = (...kids) => { const d = el('div', 'two'); d.append(...kids); return d; };
 
 function buildCard(d) {
-  const card = el('div');
-  card.style.marginTop = '10px';
-  const name = el('input'); name.value = String(d.name ?? '');
+  const card = el('section', 'draft');
+  card.setAttribute('aria-label', 'Bot taslağı');
+  const head = el('div', 'head'); head.append(icon('spark', 14), 'BOT TASLAĞI');
+  const name = el('input'); name.value = String(d.name ?? ''); name.autocapitalize = 'none'; name.spellcheck = false;
   const desc = el('input'); desc.value = String(d.description ?? '');
-  const preset = el('select');
-  for (const [v, t] of PRESETS) { const o = el('option', null, t); o.value = v; preset.append(o); }
-  preset.value = d.preset === 'ops' ? 'ops' : 'research';
+  let preset = d.preset === 'ops' ? 'ops' : 'research';
+  const seg = el('div', 'seg'), presetHint = el('div', 'hint'), segBtns = [];
+  seg.setAttribute('role', 'group'); seg.setAttribute('aria-labelledby', 'bdp' + (++uid));
+  const syncPreset = () => { for (const [v, b] of segBtns) b.setAttribute('aria-pressed', String(v === preset)); presetHint.textContent = PRESETS.find(p => p[0] === preset)[2]; };
+  for (const [v, t] of PRESETS) {
+    const b = el('button', null, t); b.type = 'button'; b.onclick = () => { preset = v; syncPreset(); };
+    segBtns.push([v, b]); seg.append(b);
+  }
+  syncPreset();
+  const presetField = el('div', 'f'), presetLabel = el('div', 'lbl', 'Tür'); presetLabel.id = seg.getAttribute('aria-labelledby');
+  presetField.append(presetLabel, seg, presetHint);
   const model = el('input'); model.value = String(d.model ?? ''); model.placeholder = 'sonnet (varsayılan)';
   const effort = el('select');
   for (const v of ['', ...EFFORTS]) { const o = el('option', null, v || 'varsayılan (medium)'); o.value = v; effort.append(o); }
@@ -42,25 +53,28 @@ function buildCard(d) {
   const tmo = el('input'); tmo.type = 'number'; tmo.min = 1; tmo.max = 120; tmo.value = d.timeoutMin != null ? String(d.timeoutMin) : '';
   tmo.placeholder = '30 (varsayılan)';
   const instr = el('textarea'); instr.value = String(d.instructions ?? ''); instr.rows = 10;
-  const sched = el('div', 'sub', schedText(d.schedule)); sched.style.whiteSpace = 'pre-wrap';
+  const sched = el('div', 'f'), schedLabel = el('div', 'lbl', 'Zamanlama');
+  sched.append(schedLabel, el('div', 'ro', schedText(d.schedule)));
   const err = el('div', 'err-text');
-  const go = el('button', 'pri', 'Botu oluştur');
-  const actions = el('div', 'actions'); actions.append(go);
+  const go = el('button', 'pri big', 'Botu oluştur');
+  const done = el('div', 'ok'), toChat = el('button', null, 'Sohbete git');
+  done.hidden = true; done.setAttribute('role', 'status'); done.append(icon('check', 18), el('span', null, 'Bot oluşturuldu.'), toChat);
   go.onclick = async () => {
     err.textContent = ''; go.disabled = true;
-    const body = { name: name.value.trim(), description: desc.value.trim(), preset: preset.value, instructions: instr.value };
+    const body = { name: name.value.trim(), description: desc.value.trim(), preset, instructions: instr.value };
     if (model.value.trim()) body.model = model.value.trim();
     if (effort.value) body.effort = effort.value;
     if (tmo.value.trim()) body.timeoutMin = Number(tmo.value);
     if (Array.isArray(d.schedule)) body.schedule = d.schedule;
     try {
       const r = await api('/bots', body);
-      go.textContent = 'Oluşturuldu';
+      go.textContent = 'Oluşturuldu'; go.hidden = true; done.hidden = false;
+      toChat.onclick = () => nav.openChat(r.name || body.name);
       nav.openChat(r.name || body.name);
     } catch (e) { err.textContent = e.message; go.disabled = false; }
   };
-  card.append(el('div', 'name', 'Yeni bot taslağı'), field('Ad', name), field('Açıklama', desc), field('Tür', preset),
-    field('Model', model), field('Efor', effort), field('Süre sınırı (dk)', tmo), sched, field('Talimatlar', instr), actions, err);
+  card.append(head, field('Ad', name), field('Açıklama', desc), presetField, pair(field('Model', model), field('Efor', effort)),
+    field('Süre sınırı (dk)', tmo), sched, field('Talimatlar', instr), go, done, err);
   return { card, go };
 }
 
@@ -79,4 +93,6 @@ hooks.botMessage.push((run, b) => {
   for (const c of cards.values()) if (c !== newest && c.go.textContent !== 'Oluşturuldu') c.go.disabled = true;
 });
 
-menu('Yeni bot', () => { nav.openChat('builder'); $('newses').checked = true; });
+const newBot = () => { nav.openChat('builder'); $('newses').checked = true; };
+menu('Yeni bot', newBot);
+$('newbot').onclick = newBot;

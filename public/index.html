@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1115">
+<meta name="theme-color" content="#0B0D12">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,27 +13,35 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header><h1>Botlar</h1><span><button id="all"></button> <button id="more" aria-label="Menü">⋯</button></span></header>
+<header class="top"><h1>Botlar</h1><button id="more" class="icon-btn" aria-label="Menü" data-icon="dots"></button></header>
+<div class="statusrow"><div id="mon"></div><button id="all" class="pill"></button></div>
+<div class="banner warn" id="pausedbar" role="status" hidden>Tüm botlar duraklatıldı. Zamanlanmış işler bekliyor.</div>
 <main id="list"></main>
+<div class="dock"><button id="newbot" class="pri big" data-icon="plus" data-size="18">Yeni bot</button></div>
 
 <div class="sheet" id="chat">
-  <header><button id="back">‹ Geri</button><b id="ctitle"></b>
-    <label class="sw" title="Duraklat"><input type="checkbox" id="pause"><span></span></label></header>
-  <main>
-    <p class="hint">Talimat değişiklikleri yeni sohbette geçerli olur</p>
-    <div id="msgs"></div>
-    <div class="composer">
-      <div class="chip" id="chip" hidden></div>
-      <textarea id="text" maxlength="20000" placeholder="Mesaj yaz…"></textarea>
-      <div class="opts"><label class="nomargin"><input type="checkbox" id="newses"> Yeni sohbet</label></div>
-      <div class="err-text" id="cerr"></div>
-      <div class="row"><button class="danger" id="stop" hidden>Durdur</button><button class="pri" id="send">Gönder</button></div>
+  <header class="bar"><button id="back" class="icon-btn" aria-label="Geri" data-icon="back"></button>
+    <div class="av sm" id="cav"></div>
+    <div class="who"><b id="ctitle"></b><div class="stat" id="cstat"></div></div>
+    <label class="sw" title="Duraklat"><input type="checkbox" id="pause" aria-label="Duraklat"><span></span></label></header>
+  <div id="msgs"></div>
+  <div class="composer">
+    <div class="opts">
+      <label class="toggle"><input type="checkbox" id="newses"><span data-icon="plus" data-size="13"> Yeni sohbet</span></label>
+      <span class="hint">Talimat değişiklikleri yeni sohbette geçerli olur</span>
     </div>
-  </main>
+    <button class="mini" id="chip" hidden></button>
+    <div class="err-text" id="cerr"></div>
+    <div class="send">
+      <textarea id="text" rows="1" maxlength="20000" placeholder="Mesaj yaz…" aria-label="Mesaj"></textarea>
+      <button class="round danger" id="stop" aria-label="Durdur" data-icon="stop" data-size="16" hidden></button>
+      <button class="round pri" id="send" aria-label="Gönder" data-icon="send"></button>
+    </div>
+  </div>
 </div>
 
 <div class="sheet" id="run">
-  <header><button id="rback">‹ Geri</button><b id="rtitle"></b><span></span></header>
+  <header class="bar"><button id="rback" class="icon-btn" aria-label="Geri" data-icon="back"></button><b class="title" id="rtitle"></b></header>
   <main><h2>Prompt</h2><pre id="rprompt"></pre><h2>Olaylar</h2><div id="revents"></div></main>
 </div>
 

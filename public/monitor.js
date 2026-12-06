@@ -1,34 +1,36 @@
-// Live server monitor chip: bottom-right, tap toggles the disk/network line. EventSource only while visible.
+// Live server monitor chip in the bot list's status row (#mon); tap toggles the disk/network line. EventSource only while visible.
 const fmtBps = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB/s` : `${Math.round(n / 1024)} KB/s`;
 const STALE_MS = 10000;
 
-const chip = document.createElement('div');
-const l1 = document.createElement('div'), l2 = document.createElement('div');
-Object.assign(chip.style, {
-  position: 'fixed', right: '8px', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 4px)', zIndex: '50',
-  font: '11px/1.3 system-ui, sans-serif', padding: '2px 8px', borderRadius: '10px', opacity: '0.75',
-  background: 'rgba(30,30,30,.85)', color: '#eee', textAlign: 'right', cursor: 'pointer', display: 'none',
-});
-l2.style.display = 'none';
+const chip = document.createElement('div'), l1 = document.createElement('div'), l2 = document.createElement('div');
+chip.className = 'mon'; l1.className = 'l1'; l2.className = 'l2'; chip.hidden = true; l2.hidden = true;
+const part = (label, lead) => {
+  const s = document.createElement('span'), b = document.createElement('b');
+  if (lead) { const d = document.createElement('i'); d.className = 'dot'; s.append(d); }
+  s.append(label, b); l1.append(s);
+  return [s, b];
+};
+const [, cpuV] = part('CPU ', true), [, ramV] = part('RAM '), [degS, degV] = part('');
 chip.append(l1, l2);
 chip.setAttribute('role', 'button');
 chip.setAttribute('aria-expanded', 'false');
+chip.setAttribute('aria-label', 'Sunucu durumu');
 chip.tabIndex = 0;
 const toggle = () => {
-  const hidden = l2.style.display === 'none';
-  l2.style.display = hidden ? '' : 'none';
-  chip.setAttribute('aria-expanded', String(hidden));
+  l2.hidden = !l2.hidden;
+  chip.setAttribute('aria-expanded', String(!l2.hidden));
 };
 chip.addEventListener('click', toggle);
 chip.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
-document.body.append(chip);
+document.getElementById('mon').append(chip);
 
 let es = null, reopen = null, stale = null;
-const hide = () => { chip.style.display = 'none'; };
+const hide = () => { chip.hidden = true; };
 const show = d => {
-  l1.textContent = `CPU ${Math.round(d.cpu)}% · RAM ${Math.round(d.mem)}%` + (d.tempC == null ? '' : ` · ${Math.round(d.tempC)}°C`);
+  cpuV.textContent = `%${Math.round(d.cpu)}`; ramV.textContent = `%${Math.round(d.mem)}`;
+  degS.hidden = d.tempC == null; degV.textContent = d.tempC == null ? '' : `${Math.round(d.tempC)} °C`;
   l2.textContent = `Disk ${Math.round(d.disk)}% · ↓ ${fmtBps(d.rxBps)} ↑ ${fmtBps(d.txBps)}`;
-  chip.style.display = '';
+  chip.hidden = false;
   clearTimeout(stale);
   stale = setTimeout(hide, STALE_MS); // numbers older than this are not shown as live
 };
