@@ -103,8 +103,22 @@ test('init --dry-run prints builder steps only when builder is missing', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /useradd .*bot-builder/);
   fs.mkdirSync(path.join(t.home, 'builder'));
-  assert.ok(!run(t.env, 'init', '--dry-run').stdout.includes('bot-builder'));
+  assert.ok(!run(t.env, 'init', '--dry-run').stdout.includes('useradd'));
   fs.rmSync(path.join(t.home, 'builder'), { recursive: true });
   fs.appendFileSync(t.env.BOTS_USERDB, 'bot-builder:x:901:901::/x:/bin/false\n');
-  assert.ok(!run(t.env, 'init', '--dry-run').stdout.includes('bot-builder'));
+  const r2 = run(t.env, 'init', '--dry-run');
+  assert.ok(!r2.stdout.includes('useradd'));
+  assert.match(r2.stdout, /exists without a definition/); // half-finished creation is completed
+});
+
+test('init writes the builder files from the templates, refreshes them, and creates the user once', () => {
+  const t = setup(false);
+  const tplDir = path.join(path.dirname(bin), '..', 'templates', 'builder');
+  assert.equal(run(t.env, 'init').status, 0);
+  const d = path.join(t.home, 'builder');
+  for (const f of ['bot.json', 'CLAUDE.md']) assert.equal(fs.readFileSync(path.join(d, f), 'utf8'), fs.readFileSync(path.join(tplDir, f), 'utf8'));
+  fs.writeFileSync(path.join(d, 'CLAUDE.md'), 'stale');
+  assert.equal(run(t.env, 'init').status, 0);
+  assert.equal(fs.readFileSync(path.join(d, 'CLAUDE.md'), 'utf8'), fs.readFileSync(path.join(tplDir, 'CLAUDE.md'), 'utf8'));
+  assert.equal(logged(t.log).split('\n').filter(l => l.startsWith('useradd') && l.includes('bot-builder')).length, 1);
 });

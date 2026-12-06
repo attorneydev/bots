@@ -51,15 +51,15 @@ try {
     case 'init':
       A.initSteps(cfg).forEach(s => sudo(s));
       local(`copy _common.md to ${cfg.home}`, () => A.initLocal(cfg, tpl));
-      if (!fs.existsSync(path.join(cfg.home, 'builder')) && !A.userExists('builder', process.env.BOTS_USERDB || '/etc/passwd')) {
-        A.createSteps(cfg, 'builder').forEach(s => sudo(s));
-        local(`write ${cfg.home}/builder/bot.json and CLAUDE.md`, () => {
-          const dir = path.join(cfg.home, 'builder');
+      {
+        // built-in bot: the user is created once, but its files are rewritten from the templates on every init
+        const dir = path.join(cfg.home, 'builder');
+        const hasUser = A.userExists('builder', process.env.BOTS_USERDB || '/etc/passwd');
+        if (!fs.existsSync(dir) && !hasUser) A.createSteps(cfg, 'builder').forEach(s => sudo(s));
+        else if (!fs.existsSync(dir)) console.log('+ (note) user bot-builder exists without a definition: completing it now');
+        local(`write ${dir}/bot.json and CLAUDE.md from templates`, () => {
           fs.mkdirSync(dir, { recursive: true });
-          for (const f of ['bot.json', 'CLAUDE.md']) {
-            const p = path.join(dir, f);
-            if (!fs.existsSync(p)) fs.copyFileSync(path.join(tpl, 'builder', f), p);
-          }
+          for (const f of ['bot.json', 'CLAUDE.md']) fs.copyFileSync(path.join(tpl, 'builder', f), path.join(dir, f));
         });
         hup();
       }
