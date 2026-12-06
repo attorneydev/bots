@@ -11,6 +11,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bots-http-'));
 const pub = path.join(tmp, 'public');
 fs.mkdirSync(pub);
 fs.writeFileSync(path.join(pub, 'index.html'), '<h1>hi</h1>');
+fs.writeFileSync(path.join(pub, 'f.woff2'), 'x');
 fs.writeFileSync(path.join(tmp, 'secret.txt'), 'nope');
 
 const store = createRunStore(path.join(tmp, 'runs'));
@@ -77,7 +78,7 @@ function req(method, p, headers = GOOD, body) {
     const r = http.request({ port, host: '127.0.0.1', method, path: p, headers }, res => {
       let s = '';
       res.on('data', c => { s += c; });
-      res.on('end', () => resolve({ status: res.statusCode, text: s, json: () => JSON.parse(s) }));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: s, json: () => JSON.parse(s) }));
     });
     r.on('error', reject);
     r.end(body);
@@ -187,6 +188,13 @@ test('static files and traversal guard', async () => {
   assert.equal((await req('GET', '/..%2Fsecret.txt')).status, 404);
   assert.equal((await req('GET', '/../secret.txt')).status, 404);
   assert.equal((await req('GET', '/%zz')).status, 404);
+});
+
+test('woff2 is served immutable, everything else no-store', async () => {
+  const f = await req('GET', '/f.woff2');
+  assert.equal(f.headers['content-type'], 'font/woff2');
+  assert.equal(f.headers['cache-control'], 'public, max-age=31536000, immutable');
+  assert.equal((await req('GET', '/')).headers['cache-control'], 'no-store');
 });
 
 test('SSE route rejects extra path segments', async () => {
