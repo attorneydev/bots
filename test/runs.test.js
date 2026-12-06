@@ -106,3 +106,34 @@ test('prune removes old finished runs, keeps old running, removeBot', () => {
     s.removeBot('../x'); // no throw, no effect
   } finally { t.done(); }
 });
+
+test('prune keeps runs with an unparseable date', () => {
+  const t = tmp();
+  try {
+    const s = createRunStore(t.dir);
+    const r = mk(s); r.status = 'done'; r.endedAt = 'garbage'; r.createdAt = 'garbage'; s.save(r);
+    s.prune({ days: 90, now: new Date(Date.now() + 100 * 86400e3) });
+    assert.ok(s.get('news', r.id));
+  } finally { t.done(); }
+});
+
+test('prune enforces the size cap, oldest finished first, never running runs', () => {
+  const t = tmp();
+  try {
+    const s = createRunStore(t.dir);
+    const mkRun = (id, status) => {
+      const r = mk(s); // real files, then re-id so ordering is deterministic
+      for (const e of ['json', 'prompt']) fs.rmSync(`${s.paths('news', r.id)[e === 'json' ? 'record' : e]}`, { force: true });
+      s.save({ ...r, id, status });
+      fs.writeFileSync(s.paths('news', id).stream, 'x'.repeat(1000));
+    };
+    mkRun('20260101-000001-aaaa', 'done');
+    mkRun('20260101-000002-bbbb', 'running'); // oldest-but-one, but running: never pruned
+    mkRun('20260101-000003-cccc', 'done');
+    mkRun('20260101-000004-dddd', 'done');
+    s.prune({ maxBytes: 3000 }); // record files add ~300 B each
+    assert.equal(s.get('news', '20260101-000001-aaaa'), null);
+    assert.ok(!fs.existsSync(s.paths('news', '20260101-000001-aaaa').stream));
+    for (const id of ['20260101-000002-bbbb', '20260101-000003-cccc', '20260101-000004-dddd']) assert.ok(s.get('news', id));
+  } finally { t.done(); }
+});
