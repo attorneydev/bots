@@ -29,3 +29,10 @@ test('systemPromptFor substitutes <name>', () => {
   assert.equal(systemPromptFor(b, 'I am <name>, bots <name>'), 'I am news, bots news\n\ndo it');
   assert.deepEqual(MCP_EMPTY, { mcpServers: {} });
 });
+
+test('draft preset: no tools, research guard and denies', () => {
+  const d = policyFor(parseBot('builder', { description: 'x', preset: 'draft' }), cfg);
+  assert.deepEqual(d.permissions.allow, []);
+  assert.equal(d.hooks.PreToolUse[0].hooks[0].command, cfg.guard + ' --research');
+  assert.ok(d.permissions.deny.includes('Monitor') && d.permissions.deny.includes('Edit(~/.*)'));
+});

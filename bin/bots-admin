@@ -51,6 +51,18 @@ try {
     case 'init':
       A.initSteps(cfg).forEach(s => sudo(s));
       local(`copy _common.md to ${cfg.home}`, () => A.initLocal(cfg, tpl));
+      if (!fs.existsSync(path.join(cfg.home, 'builder')) && !A.userExists('builder', process.env.BOTS_USERDB || '/etc/passwd')) {
+        A.createSteps(cfg, 'builder').forEach(s => sudo(s));
+        local(`write ${cfg.home}/builder/bot.json and CLAUDE.md`, () => {
+          const dir = path.join(cfg.home, 'builder');
+          fs.mkdirSync(dir, { recursive: true });
+          for (const f of ['bot.json', 'CLAUDE.md']) {
+            const p = path.join(dir, f);
+            if (!fs.existsSync(p)) fs.copyFileSync(path.join(tpl, 'builder', f), p);
+          }
+        });
+        hup();
+      }
       break;
     case 'install': {
       const stamp = `${new Date().toISOString().replace(/\D/g, '').slice(0, 17)}-${randomBytes(2).toString('hex')}`;

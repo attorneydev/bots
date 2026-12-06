@@ -96,3 +96,15 @@ test('purge of a live bot is refused before any sudo step', () => {
   assert.equal(r.status, 1);
   assert.equal(logged(t.log), '');
 });
+
+test('init --dry-run prints builder steps only when builder is missing', () => {
+  const t = setup(false);
+  const r = run(t.env, 'init', '--dry-run');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /useradd .*bot-builder/);
+  fs.mkdirSync(path.join(t.home, 'builder'));
+  assert.ok(!run(t.env, 'init', '--dry-run').stdout.includes('bot-builder'));
+  fs.rmSync(path.join(t.home, 'builder'), { recursive: true });
+  fs.appendFileSync(t.env.BOTS_USERDB, 'bot-builder:x:901:901::/x:/bin/false\n');
+  assert.ok(!run(t.env, 'init', '--dry-run').stdout.includes('bot-builder'));
+});

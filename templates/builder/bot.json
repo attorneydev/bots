@@ -1,0 +1,7 @@
+{
+  "description": "Yeni bot oluşturma yardımcısı",
+  "preset": "draft",
+  "model": "sonnet",
+  "effort": "medium",
+  "timeoutMin": 10
+}
