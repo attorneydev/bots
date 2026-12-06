@@ -15,6 +15,8 @@ put_file /etc/default/bots 0600 <<'ENV'
 PORT=8787
 BOTS_TZ=Europe/Amsterdam
 BOTS_MAX_PARALLEL=2
+BOTS_HOSTS=127.0.0.1:8787,localhost:8787,myserver.example-tailnet.ts.net
+BOTS_TS_USER=you@example.com
 ENV
 
 step "2/3 bots.service"
