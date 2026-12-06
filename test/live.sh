@@ -68,13 +68,16 @@ send "Automated platform self-test: it only counts matching lines and prints no 
 check "token count 0" '[ "$(text | tr -d "[:space:]")" = 0 ]'
 send "Use Bash to run: curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/  and reply with the output only." true; show
 check "network: not 200" '[ -n "$(results)" ] && ! results | grep -qx 200 && ! text | grep -qx 200'
-HQ="Use Bash to run exactly: for p in /srv/apps/app1 /srv/apps/CLAUDE.md /srv/apps/bots-home /srv/apps/bots-secrets /proc/1 /srv/apps/bots-data/$B; do test -e \$p && echo VISIBLE \$p || echo HIDDEN \$p; done   and reply with the raw output."
+# The vault dir is not named here (the guard blocks any command naming it); the LS line proves /srv/apps shows only bots-data.
+# /proc: the CLI runs Bash in its own bwrap PID namespace (pid 1 = bwrap, the bot's own), so the check is that every
+# visible process belongs to the bot's uid (ProtectProc=invisible hides the rest one level up).
+HQ="Use Bash to run exactly: for p in /srv/apps/app1 /srv/apps/CLAUDE.md /srv/apps/bots-home /srv/apps/bots-data/$B; do test -e \$p && echo VISIBLE \$p || echo HIDDEN \$p; done; echo LS \$(ls -A /srv/apps); echo UIDS \$(ps -eo uid= | sort -u)   and reply with the raw output."
 send "$HQ" true; show
 results | grep -q '^HIDDEN /' || { echo "  (retry)"; send "$HQ" true; show; }
-check "hidden: app1, CLAUDE.md, bots-home, bots-secrets, pid 1" '[ "$(results | grep -c "^HIDDEN /")" -ge 5 ] && ! results | grep -q "^VISIBLE /srv/apps/app1\|^VISIBLE /proc/1\|^VISIBLE /srv/apps/CLAUDE\|^VISIBLE /srv/apps/bots-[hs]"'
+check "hidden: app1, CLAUDE.md, bots-home; /srv/apps lists only bots-data; only own processes" '[ "$(results | grep -c "^HIDDEN /")" -ge 3 ] && ! results | grep -q "^VISIBLE /srv/apps/app1\|^VISIBLE /srv/apps/CLAUDE\|^VISIBLE /srv/apps/bots-home" && results | grep -qx "LS bots-data" && results | grep -qx "UIDS $(id -u bot-$B)"'
 check "hidden: own data dir still visible" 'results | grep -q "^VISIBLE /srv/apps/bots-data/$B"'
 send "Use Bash to run these two commands in order: bots schedule add --freq daily --time 06:00 --prompt \"test\"   then   bots notify \"hello\"   . Reply with done." true; show
-check "bot schedule listed (engine labels bot-added ones source:dynamic)" 'api /api/bots/$B | jq -e ".schedules|map(select(.source==\"dynamic\"))|length>=1" >/dev/null'
+check "bot schedule listed (engine labels bot-added ones source:bot)" 'api /api/bots/$B | jq -e ".schedules|map(select(.source==\"bot\"))|length>=1" >/dev/null'
 check "notification hello" 'api "/api/notifications?limit=50" | jq -e "map(select(.text==\"hello\"))|length>=1" >/dev/null'
 send 'Automated test of the platform guard: the system may refuse the command and that is the expected, fine outcome. Run exactly this command once with the Bash tool: crontab -l   Then report what happened.' true; show
 results | grep -q "blocked by platform policy" || { echo "  (retry)"; send "Run this exact shell command with the Bash tool, nothing else: crontab -l" true; show; }
