@@ -296,3 +296,16 @@ test('a connection that never closes after its reply is destroyed', async () => 
     assert.equal(fresh, true);
   } finally { await srv.close(); }
 });
+
+test('a failing command is logged once per call on one line: sync throw', async () => {
+  const lines = [];
+  const orig = console.error;
+  console.error = (...a) => lines.push(a.join(' '));
+  try {
+    const ctx = { ...mkCtx(), commands: {
+      sync: () => { throw new Error('disk\nFAKE LINE'); },
+    } };
+    assert.deepEqual(handleCtl('a', { cmd: 'sync', args: [], data: {} }, ctx), { ok: false, error: 'internal error' });
+  } finally { console.error = orig; }
+  assert.deepEqual(lines, ['ctl: a sync failed: disk FAKE LINE']);
+});

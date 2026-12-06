@@ -57,7 +57,7 @@ function stream(run, box) {
   es = new EventSource(`/api/runs/${enc(run.bot)}/${enc(run.id)}/events`);
   es.onmessage = m => { try { addEvent(box, JSON.parse(m.data)); } catch { /* ignore bad frame */ } };
   es.addEventListener('end', () => { closeStream(); loadChat(); });
-  es.onerror = () => { closeStream(); setTimeout(() => cur && loadChat(), 3000); };
+  es.onerror = () => { closeStream(); lastSig = null; setTimeout(() => cur && loadChat(), 3000); };
 }
 
 // ---- chat
@@ -85,12 +85,12 @@ async function loadChat() {
 }
 
 function renderChat(d) {
-  const sig = JSON.stringify([d.bot.name, d.bot.status, state?.paused, d.runs.map(r => [r.id, r.status])]);
+  $('ctitle').textContent = d.bot.name;
+  $('pause').checked = d.bot.status === 'paused'; // always: resets the switch after a failed toggle
+  $('pause').disabled = !!state?.paused; // global pause-all: lift it with the main button
+  const sig = JSON.stringify([d.bot.name, d.runs.map(r => [r.id, r.status])]);
   if (sig === lastSig) return;
   lastSig = sig;
-  $('ctitle').textContent = d.bot.name;
-  $('pause').checked = d.bot.status === 'paused';
-  $('pause').disabled = !!state?.paused; // global pause-all: lift it with the main button
   const box = $('msgs'), atEnd = innerHeight + scrollY >= document.body.scrollHeight - 80;
   box.replaceChildren();
   const runs = [...d.runs].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));

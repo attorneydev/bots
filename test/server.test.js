@@ -50,8 +50,7 @@ test('features: built after the engine, start/close called in order', async () =
     return { name: 'x', ctl: { hi: () => ({ ok: true }) }, start: async () => { log.push('start'); }, close: () => { log.push('close'); } };
   };
   const s = await startServer({ cfg, createEngine: () => fake, features: [feat] });
-  assert.deepEqual(log, ['engine.start', 'start']);
-  await s.stop();
+  try { assert.deepEqual(log, ['engine.start', 'start']); } finally { await s.stop(); }
   assert.deepEqual(log, ['engine.start', 'start', 'engine.close', 'close']);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
@@ -64,19 +63,20 @@ test('features: route and ctl command reach the started server; start failure cl
   const fake = { names: () => ['news'], start: async () => {}, close() {}, ctlContext: () => ({}), health: () => ({ ok: true }) };
   const feat = () => ({ name: 'x', route: ctx => ctx.seg[0] === 'xx' && (ctx.send(200, { feature: 'x' }), true), ctl: { hi: (bot, args, data) => ({ ok: true, bot, args, data }) } });
   const s = await startServer({ cfg, createEngine: () => fake, features: [feat] });
-  await s.ctl.ready();
-  const port = s.srv.address().port;
-  const r = await new Promise(res => http.get({ port, host: '127.0.0.1', path: '/api/xx', headers: { host: '127.0.0.1' } }, x => { let b = ''; x.on('data', d => { b += d; }); x.on('end', () => res([x.statusCode, b])); }));
-  assert.deepEqual(r, [200, '{"feature":"x"}']);
-  const c = await new Promise(res => {
-    const k = net.connect(path.join(cfg.ctlDir, 'news', 'bots.sock'));
-    let b = '';
-    k.on('connect', () => k.write('{"cmd":"hi","args":["a"],"data":{"k":1}}\n'));
-    k.on('data', d => { b += d; });
-    k.on('end', () => res(JSON.parse(b)));
-  });
-  assert.deepEqual(c, { ok: true, bot: 'news', args: ['a'], data: { k: 1 } });
-  await s.stop();
+  try {
+    await s.ctl.ready();
+    const port = s.srv.address().port;
+    const r = await new Promise(res => http.get({ port, host: '127.0.0.1', path: '/api/xx', headers: { host: '127.0.0.1' } }, x => { let b = ''; x.on('data', d => { b += d; }); x.on('end', () => res([x.statusCode, b])); }));
+    assert.deepEqual(r, [200, '{"feature":"x"}']);
+    const c = await new Promise(res => {
+      const k = net.connect(path.join(cfg.ctlDir, 'news', 'bots.sock'));
+      let b = '';
+      k.on('connect', () => k.write('{"cmd":"hi","args":["a"],"data":{"k":1}}\n'));
+      k.on('data', d => { b += d; });
+      k.on('end', () => res(JSON.parse(b)));
+    });
+    assert.deepEqual(c, { ok: true, bot: 'news', args: ['a'], data: { k: 1 } });
+  } finally { await s.stop(); }
 
   const failing = () => ({ name: 'f', start: async () => { await new Promise(r => setTimeout(r, 50)); throw new Error('nope'); }, close: () => { log.push('closed'); } });
   await assert.rejects(startServer({ cfg, createEngine: () => fake, features: [failing] }), /nope/);
@@ -86,5 +86,29 @@ test('features: route and ctl command reach the started server; start failure cl
   await assert.rejects(startServer({ cfg, createEngine: () => fake, features: [dup('a'), dup('b')] }), /registered twice/);
   const res = () => ({ name: 'r', ctl: { notify: () => ({ ok: true }) } });
   await assert.rejects(startServer({ cfg, createEngine: () => fake, features: [res] }), /reserved/);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('default features boot against the real engine, /health merges feature fields, stop leaves nothing running', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bots-boot-'));
+  const base = loadConfig({ BOTS_DATA: path.join(tmp, 'data'), BOTS_HOME: path.join(tmp, 'home'), BOTS_OPT: path.join(tmp, 'opt'), BOTS_TZ: 'UTC', PORT: '0' });
+  const cfg = { ...base, hosts: ['127.0.0.1'] }; // port 0: the Host header carries no port
+  fs.mkdirSync(cfg.home, { recursive: true });
+  const live = () => process.getActiveResourcesInfo().filter(r => /Timeout|ServerWrap|Immediate/.test(r)).length;
+  const before = live();
+  const s = await startServer({ cfg, exec: async () => ({ code: 0, stdout: '', stderr: '' }) });
+  let body;
+  try {
+    const port = s.srv.address().port;
+    body = await new Promise((res, rej) => http.get({ port, host: '127.0.0.1', path: '/health', headers: { host: '127.0.0.1' } }, x => {
+      let b = '';
+      x.on('data', d => { b += d; });
+      x.on('end', () => res({ status: x.statusCode, json: JSON.parse(b) }));
+    }).on('error', rej));
+  } finally { await s.stop(); }
+  assert.ok(body.json && typeof body.json.ok === 'boolean', 'engine health keys present');
+  assert.ok(Object.keys(body.json).length > 6, `expected merged feature fields, got ${Object.keys(body.json).join(',')}`);
+  await new Promise(r => setTimeout(r, 100));
+  assert.ok(live() <= before, `timers or servers left after stop(): ${process.getActiveResourcesInfo().join(',')}`);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
