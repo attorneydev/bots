@@ -14,7 +14,6 @@ const [, cpuV] = part('CPU ', true), [, ramV] = part('RAM '), [degS, degV] = par
 chip.append(l1, l2);
 chip.setAttribute('role', 'button');
 chip.setAttribute('aria-expanded', 'false');
-chip.setAttribute('aria-label', 'Sunucu durumu');
 chip.tabIndex = 0;
 const toggle = () => {
   l2.hidden = !l2.hidden;

@@ -36,8 +36,10 @@ for (const n of document.querySelectorAll('[data-icon]')) n.prepend(icon(n.datas
 const PAIRS = [['#20264A', '#A5AEFF'], ['#12332D', '#6EE7B7'], ['#3A2412', '#FDBA74'], ['#2B2140', '#C4B5FD']];
 export function paintAvatar(node, name) {
   let h = 0;
-  for (const c of name) h = (h * 31 + c.codePointAt(0)) >>> 0;
-  const [bg, fg] = PAIRS[h % PAIRS.length];
+  for (const c of name) h = (Math.imul(h, 31) + c.codePointAt(0)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0; h = Math.imul(h ^ (h >>> 13), 3266489917) >>> 0; // mix so short names spread
+  const [bg, fg] = PAIRS[(h >>> 16) % PAIRS.length];
+  node.setAttribute('aria-hidden', 'true');
   node.textContent = ([...name][0] || '?').toUpperCase(); node.style.background = bg; node.style.color = fg;
   return node;
 }

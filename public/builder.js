@@ -46,13 +46,13 @@ function buildCard(d) {
   syncPreset();
   const presetField = el('div', 'f'), presetLabel = el('div', 'lbl', 'Tür'); presetLabel.id = seg.getAttribute('aria-labelledby');
   presetField.append(presetLabel, seg, presetHint);
-  const model = el('input'); model.value = String(d.model ?? ''); model.placeholder = 'sonnet (varsayılan)';
+  const model = el('input'); model.value = String(d.model ?? ''); model.placeholder = 'sonnet';
   const effort = el('select');
-  for (const v of ['', ...EFFORTS]) { const o = el('option', null, v || 'varsayılan (medium)'); o.value = v; effort.append(o); }
+  for (const v of ['', ...EFFORTS]) { const o = el('option', null, v || 'varsayılan'); o.value = v; effort.append(o); }
   effort.value = EFFORTS.includes(d.effort) ? d.effort : '';
   const tmo = el('input'); tmo.type = 'number'; tmo.min = 1; tmo.max = 120; tmo.value = d.timeoutMin != null ? String(d.timeoutMin) : '';
   tmo.placeholder = '30 (varsayılan)';
-  const instr = el('textarea'); instr.value = String(d.instructions ?? ''); instr.rows = 10;
+  const instr = el('textarea'); instr.value = String(d.instructions ?? ''); instr.rows = 5;
   const sched = el('div', 'f'), schedLabel = el('div', 'lbl', 'Zamanlama');
   sched.append(schedLabel, el('div', 'ro', schedText(d.schedule)));
   const err = el('div', 'err-text');

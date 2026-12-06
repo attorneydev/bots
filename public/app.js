@@ -5,6 +5,7 @@ const STATUS = { queued: 'sırada', running: 'çalışıyor…', done: 'bitti', 
 const REASON = { unknown_bot: 'Bot bulunamadı', paused: 'Duraklatıldı', queue_full: 'Kuyruk dolu', breaker: 'Bot geçici olarak durduruldu (saatlik çalışma sınırı doldu)', bad_reply: 'Yanıtlanan mesaj geçersiz' };
 
 let lastSig = null; // renderChat skips a rebuild when nothing changed (keeps hook-added inputs and focus)
+let drawn = new Set(), forceEnd = false; // run ids already on screen (no re-animation); scroll to end after own send
 let state = null, cur = null, replyTo = null, es = null, chatTimer = null;
 
 // ---- Botlar list
@@ -15,15 +16,22 @@ function short(iso) {
   const d = new Date(iso), day = x => new Date(x).setHours(0, 0, 0, 0), diff = Math.round((day(Date.now()) - day(d)) / 864e5);
   return diff === 0 ? clock(iso) : diff === 1 ? 'Dün' : d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
 }
+const dayKey = iso => new Date(iso).toDateString();
+function dayLabel(iso) {
+  const diff = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5);
+  return diff === 0 ? 'Bugün' : diff === 1 ? 'Dün' : new Date(iso).toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
+}
 const stat = (cls, text, dot) => { const s = el('div', 'stat ' + cls); if (dot) s.append(el('i', 'dot ' + dot)); s.append(text); return s; };
 
 // Status line of a bot row: running > error/limit > paused > next scheduled run.
 function statusLine(b) {
   const last = b.lastRun?.status;
-  if (b.status === 'running' || b.status === 'queued') return stat('run', 'çalışıyor', 'pulse');
-  if (last === 'error' || last === 'gone') return stat('err', STATUS[last] + ' · son: ' + when(b.lastRun.createdAt), 'err');
-  if (last === 'limited') return stat('warn', STATUS.limited + ' · son: ' + when(b.lastRun.createdAt), 'warn');
-  if (b.status === 'paused') return stat('mut', 'duraklatıldı');
+  if (b.status === 'running') return stat('run', 'çalışıyor', 'pulse');
+  if (b.status === 'queued') return stat('run', 'sırada', 'pulse');
+  const paused = b.status === 'paused' ? 'duraklatıldı · ' : '';
+  if (last === 'error' || last === 'gone') return stat('err', paused + STATUS[last] + ' · son: ' + when(b.lastRun.createdAt), 'err');
+  if (last === 'limited') return stat('warn', paused + STATUS.limited + ' · son: ' + when(b.lastRun.createdAt), 'warn');
+  if (paused) return stat('mut', 'duraklatıldı');
   if (!b.nextRun) return null;
   const s = stat('', 'sonraki: ' + when(b.nextRun)); s.prepend(icon('clock', 12));
   return s;
@@ -38,7 +46,7 @@ function renderList() {
   const list = $('list'); list.replaceChildren();
   const all = $('all');
   all.replaceChildren(icon(state.paused ? 'play' : 'pause', 12), state.paused ? 'Hepsini başlat' : 'Hepsini durdur');
-  all.classList.toggle('warn', !!state.paused); all.setAttribute('aria-pressed', String(!!state.paused));
+  all.classList.toggle('warn', !!state.paused);
   $('pausedbar').hidden = !state.paused;
   for (const e of state.errors || []) list.append(el('div', 'banner', e.name + ': ' + e.error));
   for (const n of state.notices || []) list.append(el('div', 'banner warn', n));
@@ -47,7 +55,7 @@ function renderList() {
     const row = el('a', 'brow'), body = el('div', 'body'), top = el('div', 'l1');
     row.href = '#bot=' + enc(b.name); row.onclick = ev => { ev.preventDefault(); openChat(b.name); };
     top.append(el('span', 'name', b.name), el('span', 'when', short(b.lastRun?.createdAt)));
-    body.append(top, el('div', 'sub', b.description || (b.lastRun?.resultText || '').split('\n').find(l => l.trim()) || ''));
+    body.append(top, el('div', 'sub', b.description || ''));
     const st = statusLine(b); if (st) body.append(st);
     row.append(avatar(b.name), body); list.append(row);
   }
@@ -72,7 +80,13 @@ function closeStream() { if (es) es.close(); es = null; }
 function stream(run, box) {
   closeStream();
   es = new EventSource(`/api/runs/${enc(run.bot)}/${enc(run.id)}/events`);
-  es.onmessage = m => { try { addEvent(box, JSON.parse(m.data)); } catch { /* ignore bad frame */ } };
+  es.onmessage = m => {
+    try {
+      const sc = $('msgs'), end = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80; // follow only a reader who is at the end
+      addEvent(box, JSON.parse(m.data));
+      if (end) sc.scrollTop = sc.scrollHeight;
+    } catch { /* ignore bad frame */ }
+  };
   es.addEventListener('end', () => { closeStream(); loadChat(); });
   es.onerror = () => { closeStream(); lastSig = null; setTimeout(() => cur && loadChat(), 3000); };
 }
@@ -82,8 +96,9 @@ function stream(run, box) {
 function toolChip(run) {
   const secs = run.startedAt && run.endedAt ? Math.max(0, Math.round((Date.parse(run.endedAt) - Date.parse(run.startedAt)) / 1000)) : null;
   const dur = secs == null ? '' : secs >= 60 ? ` · ${Math.floor(secs / 60)} dk ${secs % 60} sn` : ` · ${secs} sn`;
-  const b = el('button', 'toolchip'); b.setAttribute('aria-label', 'Çalışma ayrıntısını göster');
-  b.append(icon('tool', 14), (run.numTurns != null ? run.numTurns + ' adım' : 'Ayrıntı') + dur, icon('chev', 12));
+  const txt = (run.numTurns != null ? run.numTurns + ' adım' : 'Ayrıntı') + dur;
+  const b = el('button', 'toolchip'); b.setAttribute('aria-label', 'Çalışma ayrıntısını göster: ' + txt);
+  b.append(icon('tool', 14), txt, icon('chev', 12));
   b.onclick = () => openRun(run);
   return b;
 }
@@ -125,13 +140,16 @@ function renderChat(d) {
   const box = $('msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.replaceChildren();
   const runs = [...d.runs].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
-  let active = null, live = null;
+  let active = null, live = null, prevDay = null;
   for (const run of runs) {
-    const me = el('div', 'turn me');
+    if (dayKey(run.createdAt) !== prevDay) { prevDay = dayKey(run.createdAt); box.append(el('div', 'day', dayLabel(run.createdAt))); }
+    const fresh = drawn.has(run.id) ? '' : ' new';
+    drawn.add(run.id);
+    const me = el('div', 'turn me' + fresh);
     me.append(el('div', 'bubble', (run.trigger && run.trigger !== 'user' && run.trigger !== 'chat' ? '[' + run.trigger + '] ' : '') + run.prompt),
       el('div', 'under', clock(run.createdAt)));
     box.append(me);
-    const b = el('div', 'turn');
+    const b = el('div', 'turn' + fresh);
     if (run.status === 'queued' || run.status === 'running') {
       const lv = el('div', 'bubble bot live'), dots = el('div', 'typing');
       dots.setAttribute('role', 'status'); dots.setAttribute('aria-label', 'Bot yazıyor'); dots.append(el('i'), el('i'), el('i'));
@@ -141,7 +159,7 @@ function renderChat(d) {
     else {
       b.append(toolChip(run));
       const bub = el('div', 'bubble bot');
-      if (run.resultText) { const t = el('div'); t.innerHTML = renderMarkdown(run.resultText); bub.append(t); }
+      if (run.resultText) { const t = el('div', 'txt'); t.innerHTML = renderMarkdown(run.resultText); bub.append(t); }
       if (run.error) bub.append(el('div', 'line err', run.error));
       if (!run.resultText && !run.error) bub.append(el('div', 'line', STATUS[run.status] || run.status));
       b.append(bub, under(run));
@@ -152,7 +170,8 @@ function renderChat(d) {
   if (!runs.length) box.append(el('div', 'empty', 'Henüz mesaj yok'));
   if (active) stream(active, live); else closeStream();
   $('stop').hidden = !active; $('stop').onclick = active ? () => api(`/runs/${enc(active.bot)}/${enc(active.id)}/stop`, {}).catch(e => alert(e.message)) : null;
-  if (atEnd || active) box.scrollTop = box.scrollHeight;
+  if (atEnd || forceEnd) box.scrollTop = box.scrollHeight;
+  forceEnd = false;
 }
 
 // Auto-growing composer: one line up to about six (the cap lives in CSS max-height).
@@ -162,7 +181,7 @@ $('text').addEventListener('input', grow);
 function openChat(name) {
   for (const s of document.querySelectorAll('.sheet.open')) if (s.id !== 'chat') s.classList.remove('open');
   if (name === cur && $('chat').classList.contains('open')) { loadChat(); return; } // keep a half-typed message
-  cur = name; replyTo = null; lastSig = null; showChip(); $('ctitle').textContent = name; paintAvatar($('cav'), name); $('cstat').replaceChildren();
+  cur = name; replyTo = null; lastSig = null; drawn = new Set(); showChip(); $('ctitle').textContent = name; paintAvatar($('cav'), name); $('cstat').replaceChildren();
   $('text').value = ''; grow(); $('newses').checked = false; $('cerr').textContent = '';
   $('msgs').replaceChildren(); $('chat').classList.add('open');
   loadChat();
@@ -181,7 +200,7 @@ $('send').onclick = async () => {
   try {
     await api(`/bots/${enc(cur)}/messages`, body);
     $('text').value = ''; grow(); $('newses').checked = false; replyTo = null; showChip();
-    await loadChat();
+    forceEnd = true; await loadChat();
   } catch (e) { $('cerr').textContent = 'Hata: ' + (REASON[e.message] || e.message); }
   $('send').disabled = false;
 };
