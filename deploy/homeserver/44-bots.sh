@@ -41,11 +41,11 @@ step "3/3 etkinleştir"
 systemctl daemon-reload
 systemctl enable bots.service
 systemctl restart bots.service
-for _ in $(seq 20); do curl -fsS -o /dev/null http://127.0.0.1:8787/health && break; sleep 1; done
+for _ in $(seq 20); do curl -fsS -m 3 -o /dev/null http://127.0.0.1:8787/health && break; sleep 1; done
 
 echo
 echo "===== DOĞRULAMA ====="
 check "bots.service aktif" systemctl is-active bots.service
-check "/health 200" curl -fsS -o /dev/null http://127.0.0.1:8787/health
+check "/health 200" curl -fsS -m 3 -o /dev/null http://127.0.0.1:8787/health
 check "Slice=agents.slice" test "$(systemctl show bots.service -p Slice --value)" = agents.slice
 finish

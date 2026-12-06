@@ -51,7 +51,7 @@ bot's instructions. Fields:
 | `schedule` | `[]` | up to 20 entries (see `lib/schedule.js`) |
 
 Presets: **research** reads and searches (Read/Grep/WebSearch-style tools) and can use the `bots` helper (schedules,
-notifications) but gets no shell and cannot edit dotfiles. **ops** adds Bash, still filtered by the guard hook.
+notifications); it gets Bash limited to the `bots` helper and cannot edit dotfiles. **ops** adds Bash, still filtered by the guard hook.
 Edit `bot.json`, then `systemctl kill -s HUP --kill-whom=main bots.service` to reload.
 
 ## Security model
@@ -89,12 +89,13 @@ Backup: `deploy/backup.sh` (daily, to `/srv/backup/bots/daily/<date>.tar.gz`) ho
 
 Restore:
 
-1. Extract into a temp dir: `T=$(mktemp -d) && tar -xzf <archive> -C "$T"`
+1. Extract into a temp dir: `T=$(mktemp -d) && sudo tar -xzf <archive> -C "$T"`
 2. Copy `bots-home` back as the server user: `cp -a "$T/srv/apps/bots-home/." /srv/apps/bots-home/`
 3. For each bot, copy its `memory` dir back and fix ownership:
    `sudo cp -a "$T/srv/apps/bots-data/<name>/memory/." /srv/apps/bots-data/<name>/memory/`
    `sudo chown -R bot-<name>:bot-<name> /srv/apps/bots-data/<name>/memory`
-4. Reload: `sudo systemctl kill -s HUP --kill-whom=main bots.service`
+4. Optionally restore `$T/srv/apps/bots-data/_server/schedules` and `paused.json` the same way (server user), then clean up: `sudo rm -rf "$T"`
+5. Reload: `sudo systemctl kill -s HUP --kill-whom=main bots.service`
 
 (Adjust paths if `BOTS_HOME`/`BOTS_DATA` differ.)
 
