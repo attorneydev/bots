@@ -99,3 +99,13 @@ test('limit fixture, auth failure and normal error', () => {
   assert.equal(outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: true, result: 'Rate limit hit' }))).limited, true);
   assert.equal(outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: false, result: 'usage limit docs' }))).limited, false);
 });
+
+test('limited: auth wins, error result required, context limit is not a usage limit', () => {
+  const e = (extra) => parseAll(L({ type: 'assistant', error: 'authentication_failed', message: { content: [] } }) + L({ type: 'result', subtype: 'success', is_error: true, result: 'usage limit reached', num_turns: 1 }) + extra);
+  assert.equal(outcome(e('')).limited, false);
+  const ev = parseAll(L({ type: 'assistant', error: 'rate_limit', message: { content: [] } }) + L({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 500', num_turns: 1 }));
+  assert.equal(outcome(ev).limited, true); // event + error result
+  const ok = parseAll(L({ type: 'assistant', error: 'rate_limit', message: { content: [] } }) + L({ type: 'result', subtype: 'success', is_error: false, result: 'fine', num_turns: 1 }));
+  assert.equal(outcome(ok).limited, false);
+  assert.equal(outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: true, result: 'Context limit reached' }))).limited, false);
+});

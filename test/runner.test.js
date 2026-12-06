@@ -294,3 +294,12 @@ test('finalize records authFailed', async () => {
   await ok.runner.start(ok.run, bot, 'c');
   assert.equal((await ok.done).authFailed, false);
 });
+
+test('finalize records limited', async () => {
+  const fx = fs.readFileSync(new URL('./fixtures/limit.jsonl', import.meta.url), 'utf8');
+  const t = setup({ onStart: f => setTimeout(() => fs.appendFileSync(f, fx), 8) });
+  await t.runner.start(t.run, bot, 'c');
+  const r = await t.done;
+  assert.equal(r.limited, true);
+  assert.equal(r.status, 'error');
+});

@@ -11,7 +11,7 @@ let state = null, cur = null, replyTo = null, es = null, chatTimer = null;
 function dotClass(b) {
   if (b.status === 'running' || b.status === 'queued') return 'run';
   if (b.status === 'paused') return '';
-  return b.lastRun && (b.lastRun.status === 'error' || b.lastRun.status === 'gone') ? 'error' : 'ok';
+  return b.lastRun && (b.lastRun.status === 'error' || b.lastRun.status === 'limited' || b.lastRun.status === 'gone') ? 'error' : 'ok';
 }
 
 async function loadList() {

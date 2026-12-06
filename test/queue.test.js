@@ -131,3 +131,11 @@ test('canStart holds everything (priority too) until kick', () => {
   q.kick();
   assert.deepEqual(started, ['a1', 'p1']);
 });
+
+test('canStart is evaluated per run: a passing run starts during a hold', () => {
+  const started = [];
+  const q = createQueue({ maxParallel: 2, start: (r) => started.push(r), canStart: (r) => r === 'adopt' });
+  q.enqueue('a1', bot('a'));
+  q.enqueue('adopt', bot('b'));
+  assert.deepEqual(started, ['adopt']);
+});
