@@ -283,3 +283,14 @@ test('a check that resolves inactive after close does not finalize', async () =>
   await new Promise(x => setTimeout(x, 40));
   assert.equal(finishes, 0);
 });
+
+test('finalize records authFailed', async () => {
+  const fx = fs.readFileSync(new URL('./fixtures/auth-fail.jsonl', import.meta.url), 'utf8');
+  const t = setup({ onStart: f => setTimeout(() => fs.appendFileSync(f, fx), 8) });
+  await t.runner.start(t.run, bot, 'c');
+  const r = await t.done;
+  assert.equal(r.authFailed, true);
+  const ok = setup({ onStart: f => setTimeout(() => fs.appendFileSync(f, RESULT), 8) });
+  await ok.runner.start(ok.run, bot, 'c');
+  assert.equal((await ok.done).authFailed, false);
+});

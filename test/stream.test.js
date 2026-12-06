@@ -62,10 +62,22 @@ test('truncated last line without newline', () => {
 
 test('outcome', () => {
   const r = (o) => ({ type: 'result', subtype: 'success', isError: false, text: 't', numTurns: 1, costUsd: 0, sessionId: 's', ...o });
-  assert.deepEqual(outcome([{ type: 'text', text: 'x' }]), { status: 'interrupted', result: null });
+  assert.deepEqual(outcome([{ type: 'text', text: 'x' }]), { status: 'interrupted', result: null, authFailed: false });
   assert.equal(outcome([r({ subtype: 'error_during_execution', isError: true, numTurns: 0 })]).status, 'gone');
   assert.equal(outcome([r({ isError: true, numTurns: 3 })]).status, 'error');
   const o = outcome([r({ text: 'old' }), r({ text: 'answer' })]);
   assert.equal(o.status, 'done');
   assert.equal(o.result.text, 'answer');
+});
+
+import fs from 'node:fs';
+
+test('auth failure fixture sets authFailed', () => {
+  assert.equal(outcome(parseAll(fs.readFileSync('test/fixtures/auth-fail.jsonl', 'utf8'))).authFailed, true);
+  assert.equal(outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: false, result: 'ok' }))).authFailed, false);
+  // no bare 401 rule
+  assert.equal(outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: true, result: 'Tool failed: HTTP 401 from example.com' }))).authFailed, false);
+  const evs = parseAll(L({ type: 'assistant', error: 'rate_limit', message: { content: [] } }));
+  assert.deepEqual(evs, [{ type: 'api_error', error: 'rate_limit' }]);
+  assert.equal(outcome(evs).authFailed, false);
 });

@@ -240,3 +240,29 @@ test('malformed request line gets 400 and does not kill the server', async () =>
   assert.match(raw, /^HTTP\/1\.1 400/);
   assert.equal((await req('GET', '/')).status, 200);
 });
+
+test('GET /health: host only, 503 when not ok, no api gates', async () => {
+  const hv = { ok: true, running: 0, queued: 0, lastTick: 't', authOk: true };
+  engine.health = () => hv;
+  const get = (m, h, p = '/health') => new Promise(res => {
+    const r = http.request({ port, host: '127.0.0.1', method: m, path: p, headers: h }, x => {
+      let s = ''; x.on('data', c => { s += c; }); x.on('end', () => res([x.statusCode, s]));
+    });
+    r.end();
+  });
+  const [c, body] = await get('GET', GOOD);
+  assert.equal(c, 200);
+  const j = JSON.parse(body);
+  for (const k of ['ok', 'running', 'queued', 'lastTick', 'authOk', 'uptimeSec']) assert.ok(k in j, k);
+  hv.ok = false;
+  assert.equal((await get('GET', GOOD))[0], 503);
+  assert.equal((await get('GET', { host: 'evil.test' }))[0], 421);
+  assert.equal((await get('POST', POST))[0], 405);
+  const s2 = createHttpServer({ engine, cfg: { ...cfg, tsUser: 'me@x' }, publicDir: pub, store });
+  await new Promise(r => s2.listen(0, '127.0.0.1', r));
+  const g2 = p => new Promise(res => { http.request({ port: s2.address().port, host: '127.0.0.1', path: p, headers: GOOD }, x => { x.resume(); res(x.statusCode); }).end(); });
+  hv.ok = true;
+  assert.equal(await g2('/health'), 200);
+  assert.equal(await g2('/api/state'), 403);
+  s2.closeAllConnections(); s2.close();
+});

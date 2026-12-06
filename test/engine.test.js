@@ -454,3 +454,42 @@ test('a refused scheduled submit notifies; a chat refusal does not', () => {
   assert.equal(n.length, 1);
   assert.equal(n[0].text, 'Scheduled run of alpha skipped: breaker.');
 });
+
+const AUTH = fs.readFileSync(new URL('./fixtures/auth-fail.jsonl', import.meta.url), 'utf8');
+
+test('health authOk follows the latest decisive run and survives a new engine', async () => {
+  const t = mk();
+  const run = async (i, text) => {
+    const r = t.engine.submit('alpha', { prompt: 'x' });
+    await until(() => t.started.length === i + 1);
+    await t.finish(i, text);
+    await until(() => t.status('alpha', r.run.id) !== 'running');
+    await wait(5); // distinct endedAt
+  };
+  assert.equal(t.engine.health().authOk, true);
+  await run(0, AUTH);
+  assert.equal(t.engine.health().authOk, false);
+  assert.equal(mk({ tmp: t.tmp }).engine.health().authOk, false);
+  await run(1, RESULT);
+  assert.equal(t.engine.health().authOk, true);
+  await run(2, '');
+  assert.equal(t.engine.health().authOk, true);
+});
+
+test('health reports running, queued and a fresh tick', async () => {
+  let at = new Date('2026-12-06T10:00:00Z');
+  const t = mk({ env: { BOTS_MAX_PARALLEL: '1' }, now: () => at });
+  assert.equal(t.engine.health().ok, false);
+  assert.equal(t.engine.health().lastTick, null);
+  t.engine.tick();
+  const h = t.engine.health();
+  assert.equal(h.ok, true);
+  assert.equal(h.lastTick, '2026-12-06T10:00:00.000Z');
+  t.engine.submit('alpha', { prompt: 'a' });
+  t.engine.submit('beta', { prompt: 'b' });
+  const h2 = t.engine.health();
+  assert.equal(h2.running, 1); assert.equal(h2.queued, 1);
+  at = new Date('2026-12-06T10:05:00Z');
+  assert.equal(t.engine.health().ok, false);
+  await until(() => t.started.length === 1);
+});
