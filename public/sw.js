@@ -1,9 +1,11 @@
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim())); // nothing is cached, so taking over is safe
 self.addEventListener('fetch', () => {});
 
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data.json(); } catch { /* no payload */ }
-  e.waitUntil(self.registration.showNotification(d.title || 'Bots', { body: d.body || '', data: { url: d.url || '/' } }));
+  e.waitUntil(self.registration.showNotification(d.title || 'Botlar', { body: d.body || '', data: { url: d.url || '/' } }));
 });
 
 self.addEventListener('notificationclick', (e) => {

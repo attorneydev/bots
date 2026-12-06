@@ -12,6 +12,7 @@ async function render(s) {
   }
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.getSubscription();
+  if (sub) await api('/push/subscribe', sub.toJSON()).catch(() => {}); // idempotent: heals a server that lost it
   const status = Notification.permission === 'denied' ? 'Bildirim izni engellenmiş (tarayıcı ayarlarından açın)'
     : sub ? 'Bildirimler açık' : 'Bildirimler kapalı';
   const err = line('', 'err-text');

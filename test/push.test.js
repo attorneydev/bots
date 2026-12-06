@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createECDH, randomBytes } from 'node:crypto';
-import { createPushFeature, validEndpoint } from '../lib/push.js';
+import { createPushFeature, validEndpoint, payload } from '../lib/push.js';
 
 const b64u = b => Buffer.from(b).toString('base64url');
 const mkSub = (ep = 'https://fcm.googleapis.com/fcm/send/abc') => {
@@ -12,14 +12,14 @@ const mkSub = (ep = 'https://fcm.googleapis.com/fcm/send/abc') => {
   return { endpoint: ep, keys: { p256dh: b64u(e.getPublicKey()), auth: b64u(randomBytes(16)) } };
 };
 
-function setup({ tsUser = 'o@example.com', statuses = [] } = {}) {
-  const serverDir = fs.mkdtempSync(path.join(os.tmpdir(), 'push-'));
+function setup({ tsUser = 'o@example.com', statuses = [], serverDir = fs.mkdtempSync(path.join(os.tmpdir(), 'push-')), hook } = {}) {
   const handlers = { notify: [], finish: [] };
   const engine = { on: (ev, fn) => handlers[ev].push(fn) };
   const calls = [];
   let t = 1_000_000;
   const fetch = async (url, opts) => {
     calls.push({ url, opts });
+    if (hook) await hook(url);
     const s = statuses.length ? statuses.shift() : 201;
     if (s === 'throw') throw new Error('net');
     return { status: s, arrayBuffer: async () => new ArrayBuffer(0) };
@@ -43,7 +43,7 @@ test('endpoint rule', () => {
 
 test('key route, state perms, subscribe/unsubscribe round trip, bad input', async () => {
   const s = setup();
-  s.f.start(); s.f.stop();
+  s.f.start(); s.f.close();
   const k = await s.call('GET', ['push', 'key']);
   assert.equal(k.code, 200);
   assert.equal(Buffer.from(k.data.key, 'base64url').length, 65);
@@ -128,4 +128,94 @@ test('test route sends to every subscription', async () => {
   assert.equal((await s.call('POST', ['push', 'test'])).code, 200);
   await s.f.flush();
   assert.equal(s.calls.length, 1);
+});
+
+test('payload content, 300-char cut and worst-case size', () => {
+  const p = JSON.parse(payload('bot', 'x'.repeat(900), 300, 'bot'));
+  assert.deepEqual(p, { title: 'bot', body: 'x'.repeat(300), url: '/#bot=bot' });
+  assert.ok(Buffer.byteLength(payload('b'.repeat(24), '\u0001'.repeat(500), 500, 'b'.repeat(24))) < 3900 - 200);
+});
+
+test('404 drops; pushOk with one working subscription; redirect is manual and 3xx fails', async () => {
+  const s = setup({ statuses: [404] });
+  await s.call('POST', ['push', 'subscribe'], mkSub('https://fcm.googleapis.com/a'));
+  s.fire('notify', { bot: 'x', text: 'hi', at: 'z' }); await s.f.flush();
+  assert.deepEqual(JSON.parse(s.read('subs.json')), []);
+
+  const t = setup({ statuses: [302, 201] });
+  await t.call('POST', ['push', 'subscribe'], mkSub('https://fcm.googleapis.com/a'));
+  await t.call('POST', ['push', 'subscribe'], mkSub('https://fcm.googleapis.com/b'));
+  t.fire('notify', { bot: 'x', text: 'hi', at: 'z' }); await t.f.flush();
+  assert.equal(t.calls[0].opts.redirect, 'manual');
+  assert.equal(t.f.health().pushOk, true); // b works
+  assert.equal(t.read('outbox.jsonl').trim().split('\n').length, 1); // a's entry kept
+});
+
+test('50 events against a failing endpoint make a bounded number of requests; outbox capped', async () => {
+  const s = setup({ statuses: Array(1000).fill(500) });
+  await s.call('POST', ['push', 'subscribe'], mkSub());
+  for (let i = 0; i < 250; i++) s.fire('notify', { bot: 'x', text: String(i), at: 'z' });
+  await s.f.flush();
+  assert.ok(s.calls.length <= 4, `calls ${s.calls.length}`);
+  assert.equal(s.read('outbox.jsonl').trim().split('\n').length, 200);
+});
+
+test('permanent 4xx and bad keys drop the entry without retry', async () => {
+  const s = setup({ statuses: [403] });
+  await s.call('POST', ['push', 'subscribe'], mkSub());
+  s.fire('notify', { bot: 'x', text: 'hi', at: 'z' }); await s.f.flush();
+  assert.equal(s.read('outbox.jsonl'), '');
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.f.health().pushOk, false);
+  const bad = setup();
+  const sub = mkSub(); sub.keys.p256dh = b64u(randomBytes(65)); // right length, off curve
+  await bad.call('POST', ['push', 'subscribe'], sub);
+  bad.fire('notify', { bot: 'x', text: 'hi', at: 'z' }); await bad.f.flush();
+  assert.equal(bad.calls.length, 0);
+  assert.equal(bad.read('outbox.jsonl'), '');
+});
+
+test('an unsubscribe during a flush does not lose another device\'s next notification', async () => {
+  let release; const gate = new Promise(r => { release = r; });
+  let first = true;
+  const s = setup({ hook: async () => { if (first) { first = false; await gate; } } });
+  const a = mkSub('https://fcm.googleapis.com/a'), b = mkSub('https://fcm.googleapis.com/b');
+  await s.call('POST', ['push', 'subscribe'], a);
+  await s.call('POST', ['push', 'subscribe'], b);
+  s.fire('notify', { bot: 'x', text: '1', at: 'z' });
+  await s.call('POST', ['push', 'unsubscribe'], { endpoint: a.endpoint });
+  s.fire('notify', { bot: 'x', text: '2', at: 'z' });
+  release(); await s.f.flush();
+  assert.equal(s.calls.filter(c => c.url === b.endpoint).length, 2);
+});
+
+test('outbox survives a restart; corrupt vapid.json is not regenerated; close stops sending', async () => {
+  const s = setup({ statuses: [500, 500] });
+  await s.call('POST', ['push', 'subscribe'], mkSub());
+  s.fire('notify', { bot: 'x', text: 'hi', at: 'z' }); await s.f.flush();
+  const s2 = setup({ serverDir: s.serverDir });
+  s2.f.start(); await s2.f.flush();
+  assert.equal(s2.calls.length, 1);
+  assert.equal(s2.read('outbox.jsonl'), '');
+  s2.f.close();
+  s2.fire('notify', { bot: 'x', text: 'again', at: 'z' }); await s2.f.flush();
+  assert.equal(s2.calls.length, 1);
+
+  const v = path.join(s.serverDir, 'push', 'vapid.json');
+  fs.writeFileSync(v, '{broken');
+  const s3 = setup({ serverDir: s.serverDir });
+  s3.f.start();
+  assert.equal(fs.readFileSync(v, 'utf8'), '{broken');
+});
+
+test('persisted before the first attempt; idle flush writes nothing', async () => {
+  let seen;
+  const s = setup({ hook: async () => { seen = fs.readFileSync(path.join(s.serverDir, 'push', 'outbox.jsonl'), 'utf8'); } });
+  await s.call('POST', ['push', 'subscribe'], mkSub());
+  s.fire('notify', { bot: 'x', text: 'hi', at: 'z' }); await s.f.flush();
+  assert.match(seen, /"endpoint"/);
+  const before = fs.statSync(path.join(s.serverDir, 'push', 'subs.json')).mtimeMs;
+  await s.f.flush();
+  assert.equal(fs.statSync(path.join(s.serverDir, 'push', 'subs.json')).mtimeMs, before);
+  assert.deepEqual(fs.readdirSync(path.join(s.serverDir, 'push')).filter(f => f.endsWith('.tmp')), []);
 });
