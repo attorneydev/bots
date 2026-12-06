@@ -293,16 +293,26 @@ test('feature route wins over built-ins, falsy falls through, fail() maps to sta
 });
 
 test('gate still runs before features', async () => {
-  assert.equal((await req('GET', '/api/state', { host: 'evil.com' })).status, 421);
   override = true;
+  assert.equal((await req('GET', '/api/notifications', { host: 'evil.com' })).status, 421);
   assert.equal((await req('POST', '/api/notifications', GOOD, '{}')).status, 415);
   assert.equal((await post('/api/notifications', '{}', { ...POST, origin: 'http://evil.com' })).status, 403);
+  // tsUser identity is checked before a feature sees the request
+  const s2 = createHttpServer({ engine, cfg: { ...cfg, tsUser: 'me@x' }, publicDir: pub, store, features });
+  await new Promise(r => s2.listen(0, '127.0.0.1', r));
+  const code = await new Promise(res => http.get({ port: s2.address().port, host: '127.0.0.1', path: '/api/notifications', headers: GOOD }, x => { x.resume(); res(x.statusCode); }));
+  s2.closeAllConnections?.(); s2.close();
+  assert.equal(code, 403);
   override = false;
 });
 
 test('/health merges feature health and skips a throwing one', async () => {
   engine.health = () => ({ ok: true });
+  features.push({ name: 'f3', health: () => ({ ok: false }) }); // engine keys win
   const r = await req('GET', '/health');
+  features.pop();
+  assert.equal(r.status, 200);
+  assert.equal(r.json().ok, true);
   assert.equal(r.json().f1, 1);
   assert.equal(r.json().f2, undefined);
 });

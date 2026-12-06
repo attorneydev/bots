@@ -18,7 +18,7 @@ const DEAD = new Set(); // shared by all engines of a test, so adopting engines 
 const ALL = [];
 afterEach(async () => { for (const e of ALL.splice(0)) { e.engine.close(); for (const s of e.started) DEAD.add(s.unit); } await wait(80); });
 
-function mk({ env = {}, bots = { alpha: {}, beta: {} }, tmp, now } = {}) {
+function mk({ env = {}, bots = { alpha: {}, beta: {} }, tmp, now, onError } = {}) {
   tmp ??= fs.mkdtempSync(path.join(os.tmpdir(), 'engine-'));
   const home = path.join(tmp, 'home');
   for (const [n, extra] of Object.entries(bots)) {
@@ -44,7 +44,7 @@ function mk({ env = {}, bots = { alpha: {}, beta: {} }, tmp, now } = {}) {
     }
     return { code: 0, stdout: '', stderr: '' };
   };
-  const engine = createEngine({ cfg, exec, now, runnerOpts: { pollMs: 5, checkMs: 10, stopGraceMs: 20 } });
+  const engine = createEngine({ cfg, exec, now, ...(onError && { onError }), runnerOpts: { pollMs: 5, checkMs: 10, stopGraceMs: 20 } });
   engine.reload();
   const finish = async (i, text = RESULT) => {
     const s = started[i];
@@ -290,13 +290,17 @@ test('notify never throws and notifications are listed newest first', () => {
   assert.doesNotThrow(() => t.engine.notify('alpha', 'lost'));
 });
 
-test('engine.on fires for notify and finish, unsubscribes, and a throwing listener goes to onError', async () => {
-  const t = mk();
+test('engine.on fires for notify and finish, unsubscribes, and sync/async listener failures go to onError', async () => {
+  const errs = [];
+  const t = mk({ onError: e => errs.push(e.message) });
   const seen = [];
   const off = t.engine.on('notify', n => seen.push(['notify', n.bot, n.text]));
   t.engine.on('notify', () => { throw new Error('boom'); });
+  t.engine.on('notify', async () => { throw new Error('async boom'); });
   t.engine.notify('alpha', 'one');
+  await wait(20);
   assert.deepEqual(seen, [['notify', 'alpha', 'one']]);
+  assert.deepEqual(errs, ['boom', 'async boom']);
   off();
   t.engine.notify('alpha', 'two');
   assert.equal(seen.length, 1);
@@ -304,6 +308,7 @@ test('engine.on fires for notify and finish, unsubscribes, and a throwing listen
   assert.equal(t.engine.botDef('alpha').name, 'alpha');
   assert.equal(t.engine.botDef('nope'), null);
   const fin = [];
+  t.engine.on('finish', () => { throw new Error('finish boom'); }); // must not keep the slot busy
   t.engine.on('finish', r => fin.push(r));
   const a = t.engine.submit('alpha', { trigger: 'chat', prompt: 'hi' });
   await until(() => t.started.length === 1);
@@ -312,7 +317,24 @@ test('engine.on fires for notify and finish, unsubscribes, and a throwing listen
   assert.equal(fin[0].id, a.run.id);
   assert.equal(fin[0].status, 'done');
   assert.ok(!('unit' in fin[0]));
+  assert.ok(errs.includes('finish boom'));
+  assert.notEqual(t.engine.bots().find(x => x.name === 'alpha').status, 'running'); // slot freed
   await t.idleDone();
+});
+
+test('a run finalized during recovery emits finish', async () => {
+  const t = mk();
+  const a = t.engine.submit('alpha', { trigger: 'chat', prompt: 'hi' });
+  await until(() => t.started.length === 1);
+  const stream = t.started[0].stream;
+  t.engine.close(); // the old process goes away; the unit ends while "down"
+  fs.appendFileSync(stream, RESULT);
+  t.dead.add(t.started[0].unit);
+  const t2 = mk({ tmp: t.tmp });
+  const fin = [];
+  t2.engine.on('finish', r => fin.push(r));
+  await t2.engine.recover();
+  assert.deepEqual(fin.map(r => [r.id, r.status]), [[a.run.id, 'done']]);
 });
 
 test('reload tolerates a missing home dir', () => {

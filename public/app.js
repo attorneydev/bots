@@ -4,6 +4,7 @@ import { $, el, api, enc, when, hooks, nav } from './core.js';
 const STATUS = { queued: 'sırada', running: 'çalışıyor…', done: 'bitti', error: 'hata', stopped: 'durduruldu', interrupted: 'yarıda kaldı', gone: 'oturum yok' };
 const REASON = { unknown_bot: 'Bot bulunamadı', paused: 'Duraklatıldı', queue_full: 'Kuyruk dolu', breaker: 'Bot geçici olarak durduruldu (saatlik çalışma sınırı doldu)', bad_reply: 'Yanıtlanan mesaj geçersiz' };
 
+let lastSig = null; // renderChat skips a rebuild when nothing changed (keeps hook-added inputs and focus)
 let state = null, cur = null, replyTo = null, es = null, chatTimer = null;
 
 // ---- Botlar list
@@ -84,6 +85,9 @@ async function loadChat() {
 }
 
 function renderChat(d) {
+  const sig = JSON.stringify([d.bot.name, d.bot.status, state?.paused, d.runs.map(r => [r.id, r.status])]);
+  if (sig === lastSig) return;
+  lastSig = sig;
   $('ctitle').textContent = d.bot.name;
   $('pause').checked = d.bot.status === 'paused';
   $('pause').disabled = !!state?.paused; // global pause-all: lift it with the main button
@@ -113,7 +117,9 @@ function renderChat(d) {
 }
 
 function openChat(name) {
-  cur = name; replyTo = null; showChip();
+  for (const s of document.querySelectorAll('.sheet.open')) if (s.id !== 'chat') s.classList.remove('open');
+  if (name === cur && $('chat').classList.contains('open')) { loadChat(); return; } // keep a half-typed message
+  cur = name; replyTo = null; lastSig = null; showChip(); $('ctitle').textContent = name;
   $('text').value = ''; $('newses').checked = false; $('cerr').textContent = '';
   $('msgs').replaceChildren(); $('chat').classList.add('open'); scrollTo(0, 0);
   loadChat();
@@ -158,7 +164,10 @@ $('rback').onclick = () => $('run').classList.remove('open');
 function openFromHash() {
   const m = /^#bot=(.+)$/.exec(location.hash);
   if (!m) return;
-  try { openChat(decodeURIComponent(m[1])); } catch { /* bad escape */ }
+  history.replaceState(null, '', location.pathname + location.search); // a repeated tap must fire again
+  let name;
+  try { name = decodeURIComponent(m[1]); } catch { return; } // bad escape
+  openChat(name);
 }
 addEventListener('hashchange', openFromHash);
 

@@ -252,3 +252,47 @@ test('a slow handler is not cut by the request-line deadline', async () => {
     assert.deepEqual(JSON.parse(out), { ok: true, slow: true });
   } finally { await srv.close(); }
 });
+
+test('bytes after the request line do not re-run the handler', async () => {
+  const t = tmpCtl(['a']);
+  let calls = 0;
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: () => { calls++; return new Promise(r => setTimeout(() => r({ ok: true }), 400)); } });
+  await srv.ready();
+  try {
+    await new Promise(resolve => {
+      const c = net.connect(t.sock('a'));
+      c.on('connect', async () => {
+        c.write('{"cmd":"x"}\n');
+        for (let i = 0; i < 3; i++) { await new Promise(r => setTimeout(r, 30)); c.write('more\n{"cmd":"y"}\n'); }
+      });
+      c.on('data', () => {});
+      c.on('close', resolve);
+    });
+    assert.equal(calls, 1);
+  } finally { await srv.close(); }
+});
+
+test('a connection that never closes after its reply is destroyed', async () => {
+  const t = tmpCtl(['a']);
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: () => ({ ok: true }), timeoutMs: 200, maxConnections: 1 });
+  await srv.ready();
+  try {
+    const c = net.connect({ path: t.sock('a'), allowHalfOpen: true }); // we never close our side
+    c.on('error', () => {});
+    c.on('connect', () => c.write('{"cmd":"x"}\n'));
+    c.on('data', () => {});
+    let replied = 0;
+    c.on('end', () => { replied = Date.now(); });
+    await new Promise(r => setTimeout(r, 700));
+    assert.ok(replied > 0);
+    // the server destroyed its side after timeoutMs, so its single slot is free again
+    const fresh = await new Promise(resolve => {
+      const d = net.connect(t.sock('a'));
+      d.on('error', () => resolve(false));
+      d.on('connect', () => d.write('{"cmd":"x"}\n'));
+      d.on('data', () => { resolve(true); d.destroy(); });
+    });
+    c.destroy();
+    assert.equal(fresh, true);
+  } finally { await srv.close(); }
+});
