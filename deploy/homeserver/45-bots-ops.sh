@@ -3,6 +3,7 @@
 #   bots-metrics  her 30 sn   /health -> /var/lib/myserver-metrics/bots.prom (root)
 #   bots-backup   her gün 05:15  deploy/backup.sh (root)
 #   bots-verify   Pazar 07:45    deploy/verify-backup.sh (operator)
+#   bots-offsite 06:45 / bots-offsite-verify Pzt 07:15 (operator): yalnız OFFSITE=1 ile
 # Persistent=true: kaçan iş açılışta çalışır. root gerektirir:  sudo ./45-bots-ops.sh
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,18 +17,26 @@ BK=/srv/backup/bots
 step "1/3 yedek dizini"
 install -d -o operator -g operator -m 700 "$BK" "$BK/daily"
 
-unit() { # ad kullanıcı komut zaman -- log: $BK/<ad>.log (ad = birim adı, "bots-" olmadan)
-  local n="${1#bots-}" log=""
+OFFSITE_ENV="Environment=BOTS_OFFSITE_REMOTE=git@github-bots-backup:acme/bots-backup.git
+Environment=BOTS_BACKUP_PASSFILE=/home/operator/.secrets/bots-backup/passphrase"
+
+unit() { # ad kullanıcı komut zaman [ek-Service-satırları] -- log: $BK/<ad>.log (ad = birim adı, "bots-" olmadan)
+  local n="${1#bots-}" log="" net=""
+  # ek satır verilen (offsite) birimler GitHub'a ulaşır: ağ hazır olsun
+  [[ -n ${5:-} ]] && net="After=network-online.target
+Wants=network-online.target"
   [[ $1 != bots-metrics ]] && log="StandardOutput=append:$BK/$n.log
 StandardError=append:$BK/$n.log"
   put_file "/etc/systemd/system/$1.service" 0644 <<UNIT
 [Unit]
 Description=$1
+$net
 
 [Service]
 Type=oneshot
 ${2:+User=$2}
 Slice=agents.slice
+${5:-}
 ExecStart=$3
 $log
 UNIT
@@ -64,15 +73,23 @@ step "2/3 servis + timer dosyaları"
 unit bots-metrics ""    "$APP/deploy/bots-metrics.sh"
 unit bots-backup  ""    "$APP/deploy/backup.sh"        "*-*-* 05:15"
 unit bots-verify  operator "$APP/deploy/verify-backup.sh" "Sun 07:45"
+timers=(bots-metrics.timer bots-backup.timer bots-verify.timer)
+if [[ ${OFFSITE:-} == 1 ]]; then
+  unit bots-offsite        operator "$APP/deploy/offsite.sh"                  "*-*-* 06:45" "$OFFSITE_ENV"
+  unit bots-offsite-verify operator "$APP/deploy/verify-backup.sh --offsite" "Mon 07:15"   "$OFFSITE_ENV"
+  timers+=(bots-offsite.timer bots-offsite-verify.timer)
+else
+  echo "offsite kapalı (OFFSITE=1 ile aç)"
+fi
 
 step "3/3 etkinleştir"
 systemctl daemon-reload
-systemctl enable --now bots-metrics.timer bots-backup.timer bots-verify.timer
+systemctl enable --now "${timers[@]}"
 systemctl start bots-metrics.service
 
 echo
 echo "===== DOĞRULAMA ====="
-for t in metrics backup verify; do check "bots-$t.timer aktif" systemctl is-active "bots-$t.timer"; done
+for t in "${timers[@]}"; do check "$t aktif" systemctl is-active "$t"; done
 check "bots.prom bots_up içeriyor" grep -q '^bots_up ' /var/lib/myserver-metrics/bots.prom
 systemctl list-timers 'bots-*' --no-pager | sed 's/^/    /'
 finish

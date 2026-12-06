@@ -60,6 +60,39 @@ test('verify passes on a fresh backup and fails when a bot is missing', (t) => {
   assert.match(r2.stdout, /bot listesi farklı/);
 });
 
+test('verify rejects a hand-built archive with a claude dir', (t) => {
+  const f = fixture(t);
+  const stage = path.join(f.out, 'stage'), rel = f.data.slice(1);
+  fs.mkdirSync(path.join(stage, rel, 'alpha/claude'), { recursive: true });
+  fs.writeFileSync(path.join(stage, rel, 'alpha/claude/x'), 'x');
+  const arc = path.join(f.out, 'bad.tar.gz');
+  execFileSync('tar', ['-czf', arc, '-C', stage, rel]);
+  const r = spawnSync('bash', ['deploy/verify-backup.sh', arc], { env: f.env, encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /yasaklı yol/);
+});
+
+test('offsite round trip through a local bare repo', (t) => {
+  const f = fixture(t);
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'off-'));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const bare = path.join(d, 'remote.git'), pf = path.join(d, 'pf'), gh = path.join(d, 'gnupg');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  fs.writeFileSync(pf, 'test-pass', { mode: 0o600 });
+  fs.mkdirSync(gh, { mode: 0o700 });
+  const env = { ...f.env, GNUPGHOME: gh, BOTS_OFFSITE_REMOTE: bare, BOTS_BACKUP_PASSFILE: pf, BOTS_OFFSITE_WORK: path.join(d, 'work'),
+    GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  execFileSync('bash', ['deploy/backup.sh'], { env });
+  const o = spawnSync('bash', ['deploy/offsite.sh'], { env, encoding: 'utf8' });
+  assert.equal(o.status, 0, o.stdout + o.stderr);
+  assert.equal(execFileSync('git', ['--git-dir', bare, 'log', '--oneline'], { encoding: 'utf8' }).trim().split('\n').length, 1);
+  const v = spawnSync('bash', ['deploy/verify-backup.sh', '--offsite'], { env, encoding: 'utf8' });
+  assert.equal(v.status, 0, v.stdout + v.stderr);
+  assert.match(v.stdout, /RESTORE VERIFIED \(1 bots\)/);
+  const { BOTS_OFFSITE_REMOTE, ...noRemote } = env;
+  assert.equal(spawnSync('bash', ['deploy/offsite.sh'], { env: noRemote }).status, 1);
+});
+
 test('verify: no archives exits non-zero with message', (t) => {
   const f = fixture(t);
   const r = spawnSync('bash', ['deploy/verify-backup.sh'], { env: f.env, encoding: 'utf8' });

@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# bots günlük offsite yedek (bots-offsite.timer, operator): en yeni daily arşivi gpg ile şifreler, özel git deposuna iter.
+# Gerekli env: BOTS_OFFSITE_REMOTE (git URL), BOTS_BACKUP_PASSFILE (parola dosyası). Parola asla yazdırılmaz.
+set -euo pipefail
+umask 077
+HOME_DIR="${BOTS_HOME:-/srv/apps/bots-home}"
+DEST="${BOTS_BACKUP_DIR:-/srv/backup/bots}"
+WORK="${BOTS_OFFSITE_WORK:-$HOME/.cache/bots-offsite}"
+log() { echo "$(date -u +%FT%TZ) $*"; }
+fail() { log "OFFSITE FAILED: $*" >&2; exit 1; }
+
+[[ -n ${BOTS_OFFSITE_REMOTE:-} ]] || fail "BOTS_OFFSITE_REMOTE tanımlı değil"
+[[ -n ${BOTS_BACKUP_PASSFILE:-} ]] || fail "BOTS_BACKUP_PASSFILE tanımlı değil"
+[[ -s $BOTS_BACKUP_PASSFILE ]] || fail "parola dosyası yok veya boş"
+PASS="$BOTS_BACKUP_PASSFILE"
+gpgc=(gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$PASS")
+
+arc="$(ls -1 "$DEST"/daily/*.tar.gz 2>/dev/null | sort | tail -1 || true)"
+[[ -n $arc && -f $arc ]] || fail "yedek bulunamadı"
+name="$(basename "$arc" .tar.gz)"; day="$name"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+
+"${gpgc[@]}" --yes --symmetric --cipher-algo AES256 -o "$tmp/$name.gpg" "$arc" || fail "şifreleme"
+"${gpgc[@]}" -d "$tmp/$name.gpg" | tar -tz | grep -qxF "${HOME_DIR#/}/_common.md" || fail "şifreli arşiv doğrulanamadı"
+sum="$(sha256sum "$tmp/$name.gpg" | cut -d' ' -f1)"; size="$(stat -c %s "$tmp/$name.gpg")"
+
+[[ -d $WORK/.git ]] || git clone -q "$BOTS_OFFSITE_REMOTE" "$WORK" 2>/dev/null || fail "clone"
+cd "$WORK"
+git checkout -q -B main
+git pull -q --ff-only origin main 2>/dev/null || true
+mkdir -p backups
+cp "$tmp/$name.gpg" "backups/$name.gpg"
+echo "$day bytes=$size sha256=$sum" >> manifest.txt
+git add -A
+git commit -q -m "daily backup $day" || fail "commit"
+git push -q origin main || fail "push"
+[[ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)" ]] || fail "push sonrası uzak head farklı"
+log "pushed $name ($size bytes, sha256 ${sum:0:12}) $(git rev-parse --short HEAD)"

@@ -7,15 +7,26 @@ DEST="${BOTS_BACKUP_DIR:-/srv/backup/bots}"
 DATA="${BOTS_DATA:-/srv/apps/bots-data}"
 BAD="bots-secrets|^${DATA#/}/[^/]+/(claude|chrome)/"
 
-arc="${1:-$(ls -1 "$DEST"/daily/*.tar.gz 2>/dev/null | sort | tail -1 || true)}"
-[[ -n $arc && -f $arc ]] || { echo "yedek bulunamadı" >&2; exit 1; }
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+if [[ ${1:-} == --offsite ]]; then
+  : "${BOTS_OFFSITE_REMOTE:?BOTS_OFFSITE_REMOTE tanımlı değil}" "${BOTS_BACKUP_PASSFILE:?BOTS_BACKUP_PASSFILE tanımlı değil}"
+  git clone -q -b main "$BOTS_OFFSITE_REMOTE" "$tmp/off" || { echo "offsite clone başarısız" >&2; exit 1; }
+  enc="$(ls -1 "$tmp"/off/backups/*.gpg 2>/dev/null | sort | tail -1 || true)"
+  [[ -n $enc ]] || { echo "offsite yedek bulunamadı" >&2; exit 1; }
+  gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$BOTS_BACKUP_PASSFILE" -d -o "$tmp/offsite.tar.gz" "$enc" \
+    || { echo "offsite çözme başarısız" >&2; exit 1; }
+  arc="$tmp/offsite.tar.gz"
+else
+  arc="${1:-$(ls -1 "$DEST"/daily/*.tar.gz 2>/dev/null | sort | tail -1 || true)}"
+fi
+[[ -n $arc && -f $arc ]] || { echo "yedek bulunamadı" >&2; exit 1; }
+mkdir "$tmp/x"
 
-tar -xzf "$arc" -C "$tmp" || { echo "açma başarısız: $arc" >&2; exit 1; }
-if tar -tzf "$arc" | grep -Eq "$BAD"; then echo "yedekte yasaklı yol var: $arc" >&2; exit 1; fi
+tar -xzf "$arc" -C "$tmp/x" || { echo "açma başarısız: $arc" >&2; exit 1; }
+if tar -tzf "$arc" | grep -Eq "$BAD"; then echo "yedekte yasaklı yol var: $arc"; exit 1; fi
 
-node --input-type=module - "$REPO" "$tmp${HOME_DIR}" "$HOME_DIR" <<'JS'
+node --input-type=module - "$REPO" "$tmp/x${HOME_DIR}" "$HOME_DIR" <<'JS'
 const [repo, restored, live] = process.argv.slice(2);
 const { loadBots } = await import(`${repo}/lib/botdef.js`);
 const a = loadBots(restored), b = loadBots(live);
