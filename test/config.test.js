@@ -17,8 +17,10 @@ test('loadConfig defaults and overrides', () => {
 test('loadConfig validates BOTS_MAX_PARALLEL and BOTS_TZ', () => {
   assert.throws(() => loadConfig({ BOTS_MAX_PARALLEL: '0' }), /BOTS_MAX_PARALLEL/);
   assert.throws(() => loadConfig({ BOTS_TZ: 'Mars/Base' }), /BOTS_TZ/);
-  assert.equal(loadConfig({ BOTS_TZ: 'Asia/Kolkata' }).tz, 'Asia/Calcutta');
-  assert.equal(loadConfig({ BOTS_TZ: 'europe/amsterdam' }).tz, 'Europe/Amsterdam');
+  assert.equal(loadConfig({ BOTS_TZ: 'Asia/Kolkata' }).tz, 'Asia/Kolkata');
+  assert.equal(loadConfig({ BOTS_TZ: 'Europe/Kyiv' }).tz, 'Europe/Kyiv');
+  assert.throws(() => loadConfig({ BOTS_TZ: 'europe/amsterdam' }), /BOTS_TZ/);
+  assert.throws(() => loadConfig({ BOTS_TZ: '../../etc/passwd' }), /BOTS_TZ/);
   assert.throws(() => loadConfig({ BOTS_TZ: '+05:30' }), /BOTS_TZ/);
   assert.equal(loadConfig({ BOTS_MAX_PARALLEL: '1' }).maxParallel, 1);
   assert.equal(loadConfig({ PORT: '0' }).port, 0);
