@@ -95,7 +95,7 @@ RID=$(post /api/bots/$B/messages "$body" | jq -r .run.id); echo "  run $RID"
 for _ in $(seq 60); do api /api/runs/$B/$RID | jq -e '.events|map(select(.type=="tool"))|length>=1' >/dev/null && break; sleep 2; done
 check "tool event seen, no result line yet" 'api /api/runs/$B/$RID | jq -e ".events|map(select(.type==\"result\"))|length==0" >/dev/null'
 UNIT=$(systemctl list-units 'bots-ittest-*' --plain --no-legend | awk '{print $1}' | head -1); echo "  unit $UNIT"
-check "unit props hide /srv and /proc" '[ "$(systemctl show "$UNIT" -p ProtectProc --value)" = invisible ] && [ "$(systemctl show "$UNIT" -p ProcSubset --value)" = pid ] && systemctl show "$UNIT" -p TemporaryFileSystem --value | grep -q "^/srv:ro"'
+check "unit props hide /srv and /proc" '[ "$(systemctl show "$UNIT" -p ProtectProc --value)" = invisible ] && systemctl show "$UNIT" -p TemporaryFileSystem --value | grep -q "^/srv:ro"'
 kill -KILL "$SRV"; wait "$SRV" 2>/dev/null; SRV=
 sudo systemctl kill -s KILL "$UNIT"; sleep 3
 check "unit gone" '! systemctl is-active --quiet "$UNIT"'

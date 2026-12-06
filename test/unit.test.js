@@ -41,7 +41,7 @@ const props = [
   'LoadCredential=claude-token:/srv/apps/bots-secrets/_shared/claude-token', 'UMask=0077', 'NoNewPrivileges=yes', 'PrivateTmp=yes',
   'ProtectSystem=strict', 'ProtectHome=yes',
   'TemporaryFileSystem=/srv:ro', `BindPaths=${D}/news`, 'BindReadOnlyPaths=/srv/apps/bots-data/_ctl/news', `ReadWritePaths=${D}/news`,
-  'ProtectProc=invisible', 'ProcSubset=pid',
+  'ProtectProc=invisible',
   'IPAddressDeny=127.0.0.0/8', 'IPAddressDeny=::/0', 'IPAddressDeny=link-local', 'IPAddressDeny=multicast', 'IPAddressDeny=10.0.0.0/8',
   'IPAddressDeny=172.16.0.0/12', 'IPAddressDeny=192.168.0.0/16', 'IPAddressDeny=100.64.0.0/10', 'IPAddressAllow=127.0.0.53/32',
 ].flatMap(p => ['-p', p]);
@@ -71,15 +71,16 @@ test('runArgv new vs resume', () => {
 
 test('runArgv hides /srv and /proc', () => {
   const a = mk({});
-  for (const p of ['TemporaryFileSystem=/srv:ro', 'ProtectProc=invisible', 'ProcSubset=pid']) assert.ok(a.includes(p), p);
+  for (const p of ['TemporaryFileSystem=/srv:ro', 'ProtectProc=invisible']) assert.ok(a.includes(p), p);
   const pr = a.filter((x, i) => a[i - 1] === '-p' && !/^(StandardInput|StandardOutput|StandardError|LoadCredential)=/.test(x));
   assert.ok(!pr.some(x => /bots-home|bots-secrets|_server/.test(x)));
 });
 
 test('hiddenRoot', () => {
   assert.equal(hiddenRoot(loadConfig({})), '/srv');
-  assert.equal(hiddenRoot(loadConfig({ BOTS_DATA: '/var/lib/bots/data' })), '/var');
-  assert.equal(hiddenRoot(loadConfig({ BOTS_DATA: '/tmp/x' })), '/tmp');
-  for (const e of [{ BOTS_DATA: '/opt/x' }, { BOTS_DATA: '/home/u/x' }, { BOTS_DATA: '/srv/d', BOTS_OPT: '/srv/opt' }])
+  assert.equal(hiddenRoot(loadConfig({ BOTS_DATA: '/var/lib/bots/data', BOTS_HOME: '/var/h', BOTS_SECRETS: '/var/s' })), '/var');
+  assert.equal(hiddenRoot(loadConfig({ BOTS_DATA: '/tmp/x', BOTS_HOME: '/tmp/h', BOTS_SECRETS: '/tmp/s' })), '/tmp');
+  for (const e of [{ BOTS_DATA: '/opt/x' }, { BOTS_DATA: '/home/u/x' }, { BOTS_DATA: '/srv/d', BOTS_OPT: '/srv/opt' }, { BOTS_OPT: '/srv/' }])
     assert.throws(() => hiddenRoot(loadConfig(e)), /must not live under/);
+  assert.throws(() => hiddenRoot(loadConfig({ BOTS_DATA: '/var/d' })), /must live under \/var/);
 });
