@@ -4,9 +4,15 @@ import { el, api, enc, when, menu, sheet } from './core.js';
 const s = sheet('trash-manage', 'Botları yönet');
 const err = el('div', 'err-text');
 
+const NAME_RE = /^[a-z][a-z0-9-]{0,30}[a-z0-9]$/;
+let busy = false;
 const run = async (fn) => {
+  if (busy) return;
+  busy = true;
+  for (const b of s.main.querySelectorAll('button')) { b.disabled = true; b.textContent = '…'; }
   err.textContent = '';
   try { await fn(); } catch (e) { err.textContent = e.message; }
+  busy = false;
   await render();
 };
 
@@ -24,10 +30,11 @@ function btn(label, cls, fn) { const b = el('button', cls, label); b.onclick = f
 
 async function render() {
   let st, trash;
-  try { [st, trash] = await Promise.all([api('/state'), api('/trash')]); } catch (e) { err.textContent = e.message; return; }
+  try { [st, trash] = await Promise.all([api('/state'), api('/trash')]); } catch (e) { err.textContent = e.message; s.main.replaceChildren(err); return; }
   const list = el('div');
   list.append(err, el('div', 'hint', 'Aktif botlar'));
-  for (const b of st.bots) {
+  const active = [...st.bots, ...(st.errors || []).filter(e => NAME_RE.test(e.name)).map(e => ({ name: e.name, description: 'Tanım okunamıyor' }))];
+  for (const b of active) {
     list.append(card(b.name, b.description || '', b.name === 'builder' ? [] : [
       btn('Çöpe at', 'danger', () => { if (confirm(`${b.name} çöpe atılsın mı? 7 gün içinde geri yüklenebilir.`)) run(() => api(`/bots/${enc(b.name)}/trash`, {})); }),
     ]));
@@ -40,6 +47,7 @@ async function render() {
       btn('Kalıcı sil', 'danger', () => {
         const typed = prompt(`Kalıcı silmek için botun adını yaz: ${t.name}`);
         if (typed === null) return;
+        if (typed !== t.name) { err.textContent = 'Ad eşleşmedi, silinmedi.'; return; }
         run(() => api(`/trash/${enc(t.name)}/purge`, { confirm: typed }));
       }),
     ]));

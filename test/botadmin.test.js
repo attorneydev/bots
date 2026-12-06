@@ -9,7 +9,7 @@ import { createSteps, trashSteps, purgeSteps, purgeFindStep, purgeUserdelStep } 
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'badm-'));
 
-function setup({ failOn, find } = {}) {
+function setup({ failOn, failOnce, find } = {}) {
   const root = tmp();
   const cfg = { ...loadConfig({ BOTS_HOME: path.join(root, 'h'), BOTS_DATA: path.join(root, 'd'), BOTS_SECRETS: path.join(root, 's'), BOTS_OPT: '/o' }) };
   fs.mkdirSync(path.join(cfg.home, 'builder'), { recursive: true });
@@ -25,6 +25,9 @@ function setup({ failOn, find } = {}) {
     calls.push(argv);
     gate++;
     if (gate > 1 && concurrent.on) { concurrent.max = Math.max(concurrent.max, ++concurrent.cur); await new Promise(r => setTimeout(r, 5)); concurrent.cur--; }
+    if (argv[0] === 'useradd') fs.appendFileSync(userdb, `bot-${argv.at(-1).slice(4)}:x:2:2::/x:/bin/false\n`);
+    if (argv[0] === 'userdel') fs.writeFileSync(userdb, fs.readFileSync(userdb, 'utf8').split('\n').filter(l => !l.startsWith(`${argv[1]}:`)).join('\n'));
+    if (failOnce && argv[0] === failOnce) { failOnce = null; return { code: 1, stdout: '', stderr: 'boom\nmore' }; }
     if (failOn && argv[0] === failOn) return { code: 1, stdout: '', stderr: 'boom\nmore' };
     if (argv[0] === 'env') return find ?? { code: 0, stdout: '', stderr: '' };
     if (argv[0] === 'pkill') return { code: 1, stdout: '', stderr: '' };
@@ -32,7 +35,7 @@ function setup({ failOn, find } = {}) {
   };
   const concurrent = { on: false, cur: 0, max: 0 };
   const engine = { names: () => fs.readdirSync(cfg.home).filter(n => !n.startsWith('_')), reload: () => { reloads++; }, notify: (b, t) => notes.push([b, t]) };
-  let t = new Date('2026-12-06T12:00:00Z');
+  const t = new Date('2026-12-06T12:00:00Z');
   const f = createBotAdminFeature({ cfg, engine, exec, now: () => t, userdb });
   const call = async (method, seg, body = {}) => {
     let out = null;
@@ -40,7 +43,7 @@ function setup({ failOn, find } = {}) {
     try { const h = await f.route(ctx); if (!h) return 'unhandled'; } catch (e) { return { code: e.status, data: { error: e.message } }; }
     return out;
   };
-  return { cfg, f, calls, call, notes, reloads: () => reloads, userdb, concurrent, setNow: x => { t = x; } };
+  return { cfg, f, calls, call, notes, reloads: () => reloads, userdb, concurrent };
 }
 const body = (o = {}) => ({ name: 'a1', description: 'd', preset: 'ops', instructions: 'hi', ...o });
 
@@ -58,7 +61,7 @@ test('create: runs createSteps then writes bot.json + CLAUDE.md', async () => {
 test('create: rejects bad input without running anything', async () => {
   const s = setup();
   for (const b of [body({ priority: true }), body({ commands: [] }), body({ extra: 1 }), body({ preset: 'draft' }), body({ name: 'A!' }),
-    body({ instructions: 'x'.repeat(20001) }), body({ instructions: 5 }), body({ description: '' }), body({ timeoutMin: 999 })]) {
+    body({ name: '../x' }), body({ name: '_trash' }), body({ name: 'a/b' }), body({ description: 'x'.repeat(300) }), body({ instructions: 'x'.repeat(20001) }), body({ instructions: 5 }), body({ description: '' }), body({ timeoutMin: 999 })]) {
     assert.equal((await s.call('POST', ['bots'], b)).code, 400, JSON.stringify(b).slice(0, 60));
   }
   assert.equal((await s.call('POST', ['bots'], body({ name: 'builder' }))).code, 409);
@@ -111,7 +114,7 @@ test('purge: confirm required, full sequence in order, then userdel', async () =
   await s.call('POST', ['bots', 'a1', 'trash']);
   s.calls.length = 0;
   assert.equal((await s.call('POST', ['trash', 'a1', 'purge'], { confirm: 'nope' })).code, 400);
-  assert.equal((await s.call('POST', ['bots', 'x', 'purge'])).data, undefined);
+  assert.equal(await s.call('POST', ['bots', 'x', 'purge']), 'unhandled');
   assert.deepEqual(s.calls, []);
   assert.deepEqual(await s.call('POST', ['trash', 'a1', 'purge'], { confirm: 'a1' }), { code: 200, data: { ok: true } });
   assert.deepEqual(s.calls, [...purgeSteps(s.cfg, 'a1'), ['env', 'LC_ALL=C', ...purgeFindStep(s.cfg, 'a1')], purgeUserdelStep('a1')]);
@@ -134,14 +137,12 @@ test('purge: a bot that is neither trashed nor a leftover user is 404; leftover 
   assert.deepEqual(s.calls, [['env', 'LC_ALL=C', ...purgeFindStep(s.cfg, 'ghost')], purgeUserdelStep('ghost')]);
 });
 
-test('auto purge: only expired bots (marker or mtime fallback), failure notifies', async () => {
+test('auto purge: only expired bots (by marker), failure notifies', async () => {
   const s = setup();
   const T = path.join(s.cfg.home, '_trash');
-  for (const n of ['old', 'new', 'nomark']) fs.mkdirSync(path.join(T, n), { recursive: true });
+  for (const n of ['old', 'new']) fs.mkdirSync(path.join(T, n), { recursive: true });
   fs.writeFileSync(path.join(T, 'old', '.trashed-at'), '2026-11-20T00:00:00Z');
   fs.writeFileSync(path.join(T, 'new', '.trashed-at'), '2026-12-05T00:00:00Z');
-  const old = new Date('2026-11-01T00:00:00Z');
-  fs.utimesSync(path.join(T, 'nomark'), old, old);
   await s.f.autoPurge();
   assert.deepEqual(fs.readdirSync(T), ['new']);
   assert.ok(s.calls.some(a => a[0] === 'userdel' && a[1] === 'bot-old'));
@@ -167,4 +168,86 @@ test('start/close manage an unref-ed timer; other routes fall through', async ()
   s.f.start(); s.f.close();
   assert.equal(await s.call('GET', ['state']), 'unhandled');
   assert.equal(await s.call('POST', ['bots', 'a1', 'pause']), 'unhandled');
+});
+
+test('hostile URL segments are 404 on trash, restore and purge and run nothing', async () => {
+  const s = setup();
+  fs.mkdirSync(path.join(s.cfg.home, '_trash', 'a1'), { recursive: true });
+  for (const seg of ['..', '_trash', 'a/b', '../a1', '.', '', 'A1', 'a1\n', '__proto__']) {
+    for (const r of [['bots', seg, 'trash'], ['trash', seg, 'restore'], ['trash', seg, 'purge']]) {
+      assert.equal((await s.call('POST', r, { confirm: seg })).code, 404, r.join('|'));
+    }
+  }
+  assert.deepEqual(s.calls, []);
+});
+
+test('create: a step that fails midway is rolled back and the same create then succeeds', async () => {
+  const s = setup({ failOnce: 'install' });
+  const r = await s.call('POST', ['bots'], body());
+  assert.deepEqual(r, { code: 500, data: { error: 'boom' } });
+  assert.ok(s.calls.some(a => a[0] === 'rm' && a.includes(`${s.cfg.data}/a1`)));
+  assert.ok(s.calls.some(a => a[0] === 'userdel' && a[1] === 'bot-a1'));
+  assert.equal((await s.call('POST', ['bots'], body())).code, 201);
+});
+
+test('auto purge never touches a bot that is also active (both dirs present): zero exec', async () => {
+  const s = setup();
+  fs.mkdirSync(path.join(s.cfg.home, 'x1'));
+  fs.mkdirSync(path.join(s.cfg.home, '_trash', 'x1'), { recursive: true });
+  fs.writeFileSync(path.join(s.cfg.home, '_trash', 'x1', '.trashed-at'), '2026-11-01T00:00:00Z');
+  await s.f.autoPurge(); await s.f.autoPurge();
+  assert.deepEqual(s.calls, []);
+  assert.ok(fs.existsSync(path.join(s.cfg.home, 'x1')));
+  assert.equal(s.notes.length, 1); // once per bot
+});
+
+test('trashed bot without a valid marker: 7 days count from now, marker is written', async () => {
+  const s = setup();
+  const T = path.join(s.cfg.home, '_trash');
+  for (const n of ['nomark', 'bad']) fs.mkdirSync(path.join(T, n), { recursive: true });
+  fs.writeFileSync(path.join(T, 'bad', '.trashed-at'), '1');
+  const old = new Date('2026-09-01T00:00:00Z');
+  fs.utimesSync(path.join(T, 'nomark'), old, old);
+  await s.f.autoPurge();
+  assert.deepEqual(s.calls, []);
+  const l = (await s.call('GET', ['trash'])).data;
+  for (const b of l) assert.equal(b.trashedAt, '2026-12-06T12:00:00.000Z');
+  assert.equal(fs.readFileSync(path.join(T, 'bad', '.trashed-at'), 'utf8'), '2026-12-06T12:00:00.000Z');
+});
+
+test('trash: a marker write failure moves nothing, reloads, and the reply has no server path', async () => {
+  const s = setup();
+  fs.mkdirSync(path.join(s.cfg.home, 'a1'));
+  fs.mkdirSync(path.join(s.cfg.home, 'a1', '.trashed-at')); // a directory: the marker write fails
+  const r = await s.call('POST', ['bots', 'a1', 'trash']);
+  assert.equal(r.code, undefined); // no status: http.js logs it and replies a generic 500
+  assert.ok(fs.existsSync(path.join(s.cfg.home, 'a1')));
+  assert.equal(s.reloads(), 1);
+  fs.mkdirSync(path.join(s.cfg.home, '_trash', 'a1'), { recursive: true });
+  const c = await s.call('POST', ['bots', 'a1', 'trash']);
+  assert.deepEqual(c, { code: 409, data: { error: 'a1 is already in the trash' } });
+  fs.rmSync(path.join(s.cfg.home, '_trash', 'a1'), { recursive: true });
+  fs.rmSync(path.join(s.cfg.home, 'a1', '.trashed-at'), { recursive: true });
+  fs.mkdirSync(path.join(s.cfg.home, '_trash', 'a1'), { recursive: true });
+  assert.equal((await s.call('POST', ['trash', 'a1', 'restore'])).data.error, 'a1 already exists');
+});
+
+test('purge 409: capped paths with count, find failure says so, auto purge notifies once with the command', async () => {
+  const many = Array.from({ length: 120 }, (_, i) => `/tmp/f${i}`).join('\n');
+  const s = setup({ find: { code: 0, stdout: many, stderr: '' } });
+  fs.mkdirSync(path.join(s.cfg.home, '_trash', 'a1'), { recursive: true });
+  const r = await s.call('POST', ['trash', 'a1', 'purge'], { confirm: 'a1' });
+  assert.equal(r.data.paths.length, 50); assert.equal(r.data.count, 120);
+  const f = setup({ find: { code: 1, stdout: '', stderr: 'find: gone: No such file or directory\n' } });
+  fs.mkdirSync(path.join(f.cfg.home, '_trash', 'a1'), { recursive: true });
+  const r2 = await f.call('POST', ['trash', 'a1', 'purge'], { confirm: 'a1' });
+  assert.equal(r2.code, 409);
+  assert.match(r2.data.error, /find failed \(find: gone: No such file or directory\)/);
+  assert.match(r2.data.error, /bots-admin purge a1 --yes/);
+  const g = setup({ find: { code: 0, stdout: '/tmp/x\n', stderr: '' } });
+  fs.mkdirSync(path.join(g.cfg.home, '_trash', 'a1'), { recursive: true });
+  fs.writeFileSync(path.join(g.cfg.home, '_trash', 'a1', '.trashed-at'), '2026-11-20T00:00:00Z');
+  await g.f.autoPurge();
+  assert.equal(g.notes.length, 1);
+  assert.match(g.notes[0][1], /files still owned.*bots-admin purge a1 --yes/);
 });
