@@ -97,18 +97,31 @@ test('purge of a live bot is refused before any sudo step', () => {
   assert.equal(logged(t.log), '');
 });
 
-test('init --dry-run prints builder steps only when builder is missing', () => {
+const addUser = (t) => fs.appendFileSync(t.env.BOTS_USERDB, 'bot-builder:x:901:901::/x:/bin/false\n');
+
+test('init --dry-run: full creation without the user, only install -d steps with it', () => {
   const t = setup(false);
   const r = run(t.env, 'init', '--dry-run');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /useradd .*bot-builder/);
-  fs.mkdirSync(path.join(t.home, 'builder'));
-  assert.ok(!run(t.env, 'init', '--dry-run').stdout.includes('useradd'));
-  fs.rmSync(path.join(t.home, 'builder'), { recursive: true });
-  fs.appendFileSync(t.env.BOTS_USERDB, 'bot-builder:x:901:901::/x:/bin/false\n');
-  const r2 = run(t.env, 'init', '--dry-run');
+  addUser(t);
+  const r2 = run(t.env, 'init', '--dry-run'); // user without definition: half-finished creation is completed
   assert.ok(!r2.stdout.includes('useradd'));
-  assert.match(r2.stdout, /exists without a definition/); // half-finished creation is completed
+  assert.equal(r2.stdout.split('\n').filter(l => l.startsWith('+ sudo install -d') && l.includes('builder')).length, 4);
+});
+
+test('init restores a trashed builder instead of creating a second one (dry-run and real)', () => {
+  const t = setup(false);
+  addUser(t);
+  const tr = path.join(t.home, '_trash', 'builder');
+  fs.mkdirSync(tr);
+  fs.writeFileSync(path.join(tr, '.trashed-at'), 'x');
+  assert.match(run(t.env, 'init', '--dry-run').stdout, /restore .*_trash\/builder/);
+  assert.ok(fs.existsSync(tr)); // dry-run changes nothing
+  assert.equal(run(t.env, 'init').status, 0);
+  assert.ok(!fs.existsSync(tr));
+  assert.ok(!fs.existsSync(path.join(t.home, 'builder', '.trashed-at')));
+  assert.ok(fs.existsSync(path.join(t.home, 'builder', 'CLAUDE.md')));
 });
 
 test('init writes the builder files from the templates, refreshes them, and creates the user once', () => {
@@ -117,6 +130,7 @@ test('init writes the builder files from the templates, refreshes them, and crea
   assert.equal(run(t.env, 'init').status, 0);
   const d = path.join(t.home, 'builder');
   for (const f of ['bot.json', 'CLAUDE.md']) assert.equal(fs.readFileSync(path.join(d, f), 'utf8'), fs.readFileSync(path.join(tplDir, f), 'utf8'));
+  addUser(t); // the stub sudo does not really create the user
   fs.writeFileSync(path.join(d, 'CLAUDE.md'), 'stale');
   assert.equal(run(t.env, 'init').status, 0);
   assert.equal(fs.readFileSync(path.join(d, 'CLAUDE.md'), 'utf8'), fs.readFileSync(path.join(tplDir, 'CLAUDE.md'), 'utf8'));
