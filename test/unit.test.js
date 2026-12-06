@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../lib/config.js';
 import { parseBot } from '../lib/botdef.js';
-import { IP_PROPS, unitName, runArgv, hiddenRoot } from '../lib/unit.js';
+import { IP_PROPS, unitName, runArgv, hiddenRoot, sandboxProps } from '../lib/unit.js';
 
 const cfg = loadConfig({});
 const bot = parseBot('news', { description: 'x', fallbackModel: 'haiku' });
@@ -83,4 +83,12 @@ test('hiddenRoot', () => {
   for (const e of [{ BOTS_DATA: '/opt/x' }, { BOTS_DATA: '/home/u/x' }, { BOTS_DATA: '/srv/d', BOTS_OPT: '/srv/opt' }, { BOTS_OPT: '/srv/' }])
     assert.throws(() => hiddenRoot(loadConfig(e)), /must not live under/);
   assert.throws(() => hiddenRoot(loadConfig({ BOTS_DATA: '/var/d' })), /must live under \/var/);
+});
+
+test('sandboxProps pins the isolation props and their order', () => {
+  assert.deepEqual(sandboxProps({ bot, cfg }), [
+    'UMask=0077', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'ProtectSystem=strict', 'ProtectHome=yes',
+    'TemporaryFileSystem=/srv:ro', `BindPaths=${D}/news`, `BindReadOnlyPaths=${D}/_ctl/news`, `ReadWritePaths=${D}/news`,
+    'ProtectProc=invisible', ...IP_PROPS,
+  ]);
 });
