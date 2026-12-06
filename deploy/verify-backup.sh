@@ -5,7 +5,8 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOME_DIR="${BOTS_HOME:-/srv/apps/bots-home}"
 DEST="${BOTS_BACKUP_DIR:-/srv/backup/bots}"
 DATA="${BOTS_DATA:-/srv/apps/bots-data}"
-BAD="bots-secrets|^${DATA#/}/[^/]+/(claude|chrome)/"
+SECRETS="${BOTS_SECRETS:-/srv/apps/bots-secrets}"
+BAD="^${SECRETS#/}(/|\$)|^${DATA#/}/[^/]+/(claude|chrome)/"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -27,12 +28,17 @@ tar -xzf "$arc" -C "$tmp/x" || { echo "açma başarısız: $arc" >&2; exit 1; }
 list="$(tar -tzf "$arc")" || { echo "liste başarısız: $arc" >&2; exit 1; }
 if grep -Eq "$BAD" <<<"$list"; then echo "yedekte yasaklı yol var: $arc"; exit 1; fi
 
-node --input-type=module - "$REPO" "$tmp/x${HOME_DIR}" "$HOME_DIR" <<'JS'
+out="$(node --input-type=module - "$REPO" "$tmp/x${HOME_DIR}" "$HOME_DIR" <<'JS'
 const [repo, restored, live] = process.argv.slice(2);
 const { loadBots } = await import(`${repo}/lib/botdef.js`);
 const a = loadBots(restored), b = loadBots(live);
 const na = [...a.bots.keys()].sort(), nb = [...b.bots.keys()].sort();
-if (JSON.stringify(na) !== JSON.stringify(nb)) { console.log(`bot listesi farklı: yedek=[${na}] canlı=[${nb}]`); process.exit(1); }
+// bots created/deleted after the backup are expected: info only
+if (JSON.stringify(na) !== JSON.stringify(nb)) console.log(`info: bot listesi farklı (yedekten sonra değişmiş olabilir): yedek=[${na}] canlı=[${nb}]`);
 if (a.errors.length) { console.log('yedekte hatalı bot:', JSON.stringify(a.errors)); process.exit(1); }
 console.log(`RESTORE VERIFIED (${na.length} bots)`);
 JS
+)" || { echo "$out"; exit 1; }
+echo "$out"
+# staleness marker for bots-metrics.sh
+touch "$DEST/verify.ok.$$" && mv "$DEST/verify.ok.$$" "$DEST/verify.ok"

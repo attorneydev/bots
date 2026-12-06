@@ -91,7 +91,7 @@ Restore:
 
 1. Extract into a temp dir: `T=$(mktemp -d) && sudo tar -xzf <archive> -C "$T"`
 2. Copy `bots-home` back (extracted files are root-owned): `sudo cp -a "$T/srv/apps/bots-home/." /srv/apps/bots-home/ && sudo chown -R <server-user>: /srv/apps/bots-home`
-3. For each bot, copy its `memory` dir back and fix ownership:
+3. On a fresh machine first create each bot's user and data dir: `bin/bots-admin create <name> ...` (once per bot). Then, for each bot, copy its `memory` dir back and fix ownership:
    `sudo cp -a "$T/srv/apps/bots-data/<name>/memory/." /srv/apps/bots-data/<name>/memory/`
    `sudo chown -R bot-<name>:bot-<name> /srv/apps/bots-data/<name>/memory`
 4. Optionally restore `$T/srv/apps/bots-data/_server/schedules` and `paused.json` the same way (server user), then clean up: `sudo rm -rf "$T"`

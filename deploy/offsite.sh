@@ -39,4 +39,5 @@ git add -A
 git commit -q -m "daily backup $day" || fail "commit"
 git push -q origin main || fail "push"
 [[ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)" ]] || fail "push sonrası uzak head farklı"
+touch "$DEST/offsite.ok.$$" && mv "$DEST/offsite.ok.$$" "$DEST/offsite.ok" || fail "marker"  # bots-metrics.sh okur
 log "pushed $name ($size bytes, sha256 ${sum:0:12}) $(git rev-parse --short HEAD)"

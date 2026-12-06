@@ -432,6 +432,14 @@ test('close stops watchers: a unit that dies after close is not finalized', asyn
   assert.equal(t.status('alpha', a.run.id), 'running');
 });
 
+test('close: a run submitted after close() is not started', async () => {
+  const t = mk();
+  t.engine.close();
+  t.engine.submit('alpha', { prompt: 'x' });
+  await wait(60);
+  assert.equal(t.started.length, 0);
+});
+
 test('an interrupted run notifies', async () => {
   const t = mk();
   const a = t.engine.submit('alpha', { prompt: 'x' });

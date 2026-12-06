@@ -21,7 +21,8 @@ test('metrics: up, auth and running from /health', async (t) => {
   const go = async () => { await run('bash', ['deploy/bots-metrics.sh'], { env }); return fs.readFileSync(out, 'utf8').split('\n'); };
 
   let l = await go();
-  for (const x of ['bots_up 1', 'bots_auth_ok 0', 'bots_running 2', 'bots_backup_last_success_timestamp_seconds 0']) assert.ok(l.includes(x), x);
+  for (const x of ['bots_up 1', 'bots_auth_ok 0', 'bots_running 2', 'bots_backup_last_success_timestamp_seconds 0',
+    'bots_offsite_last_success_timestamp_seconds 0', 'bots_verify_last_success_timestamp_seconds 0']) assert.ok(l.includes(x), x);
   assert.equal(fs.statSync(out).mode & 0o777, 0o644);
 
   const arc = path.join(bk, 'daily/a.tar.gz');
@@ -30,6 +31,11 @@ test('metrics: up, auth and running from /health', async (t) => {
   fs.utimesSync(arc, 1700000000, 1700000000);
   l = await go();
   assert.ok(l.includes('bots_backup_last_success_timestamp_seconds 1700000000'));
+
+  for (const [f, ts] of [['offsite.ok', 1700000100], ['verify.ok', 1700000200]]) { fs.writeFileSync(path.join(bk, f), ''); fs.utimesSync(path.join(bk, f), ts, ts); }
+  l = await go();
+  assert.ok(l.includes('bots_offsite_last_success_timestamp_seconds 1700000100'));
+  assert.ok(l.includes('bots_verify_last_success_timestamp_seconds 1700000200'));
 
   status = 503; body = { ok: false, authOk: true, running: 0 };
   l = await go();
@@ -41,7 +47,8 @@ test('metrics: up, auth and running from /health', async (t) => {
   for (const x of ['bots_up 0', 'bots_auth_ok 1', 'bots_running 0']) assert.ok(l.includes(x), x);
 });
 
-test('bots-alerts.json has the three rules', () => {
+test('bots-alerts.json has the five rules', () => {
   const rules = JSON.parse(fs.readFileSync('deploy/monitoring/bots-alerts.json', 'utf8'));
-  assert.deepEqual(rules.map((r) => r.uid), ['box-bots-down', 'box-bot-auth', 'box-bots-backup']);
+  assert.deepEqual(rules.map((r) => r.uid), ['box-bots-down', 'box-bot-auth', 'box-bots-backup', 'box-bots-offsite', 'box-bots-verify']);
+  assert.match(rules[1].summary, /run any bot once/);
 });

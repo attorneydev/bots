@@ -7,7 +7,8 @@ HOME_DIR="${BOTS_HOME:-/srv/apps/bots-home}"
 DATA="${BOTS_DATA:-/srv/apps/bots-data}"
 DEST="${BOTS_BACKUP_DIR:-/srv/backup/bots}"
 RE='^[a-z][a-z0-9-]{0,22}[a-z0-9]$'   # lib/config.js NAME_RE ile aynı
-BAD="bots-secrets|^${DATA#/}/[^/]+/(claude|chrome)/"
+SECRETS="${BOTS_SECRETS:-/srv/apps/bots-secrets}"
+BAD="^${SECRETS#/}(/|\$)|^${DATA#/}/[^/]+/(claude|chrome)/"
 
 mkdir -p "$DEST/daily"
 paths=("${HOME_DIR#/}")

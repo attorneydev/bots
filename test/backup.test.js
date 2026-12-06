@@ -41,13 +41,13 @@ test('backup: bot named claude is fine; forbidden dir in archive is rejected', (
 
   const g = fixture(t);
   // the gate only trips on content that should never be there; a secrets-named path in memory stands in for it
-  g.w(path.join(g.data, 'yy/memory/bots-secrets/t'));
-  const r = spawnSync('bash', ['deploy/backup.sh'], { env: g.env });
+  g.w(path.join(g.data, 'yy/memory/s/t'));
+  const r = spawnSync('bash', ['deploy/backup.sh'], { env: { ...g.env, BOTS_SECRETS: path.join(g.data, 'yy/memory/s') } });
   assert.equal(r.status, 1);
   assert.deepEqual(fs.readdirSync(path.join(g.out, 'daily')), []);
 });
 
-test('verify passes on a fresh backup and fails when a bot is missing', (t) => {
+test('verify passes on a fresh backup, notes bot drift as info, fails on a broken bot', (t) => {
   const f = fixture(t);
   execFileSync('bash', ['deploy/backup.sh'], { env: f.env });
   const r = spawnSync('bash', ['deploy/verify-backup.sh'], { env: f.env, encoding: 'utf8' });
@@ -56,8 +56,33 @@ test('verify passes on a fresh backup and fails when a bot is missing', (t) => {
   fs.mkdirSync(path.join(f.home, 'beta'));
   fs.writeFileSync(path.join(f.home, 'beta/bot.json'), '{"description":"b"}');
   const r2 = spawnSync('bash', ['deploy/verify-backup.sh'], { env: f.env, encoding: 'utf8' });
-  assert.equal(r2.status, 1);
-  assert.match(r2.stdout, /bot listesi farklı/);
+  assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+  assert.match(r2.stdout, /info: bot listesi farklı/);
+  assert.ok(fs.existsSync(path.join(f.out, 'verify.ok')));
+  // a bot that is broken inside the archive fails
+  fs.writeFileSync(path.join(f.home, 'alpha/bot.json'), '{bad');
+  execFileSync('bash', ['deploy/backup.sh'], { env: f.env });
+  const r3 = spawnSync('bash', ['deploy/verify-backup.sh'], { env: f.env, encoding: 'utf8' });
+  assert.equal(r3.status, 1);
+  assert.match(r3.stdout, /hatalı bot/);
+});
+
+test('a bot named like the secrets dir backs up; the real secrets path in an archive is rejected', (t) => {
+  const f = fixture(t);
+  fs.mkdirSync(path.join(f.home, 'bots-secrets'));
+  fs.writeFileSync(path.join(f.home, 'bots-secrets/bot.json'), '{"description":"s"}');
+  f.w(path.join(f.data, 'bots-secrets/memory/m.md'));
+  const env = { ...f.env, BOTS_SECRETS: path.join(path.dirname(f.home), 'sec') };
+  execFileSync('bash', ['deploy/backup.sh'], { env });
+  const arc = path.join(f.out, 'daily', fs.readdirSync(path.join(f.out, 'daily'))[0]);
+  assert.ok(execFileSync('tar', ['-tzf', arc], { encoding: 'utf8' }).includes('bots-secrets/memory/m.md'));
+  const stage = path.join(f.out, 'stage'), rel = env.BOTS_SECRETS.slice(1);
+  f.w(path.join(stage, rel, 'tok'));
+  const bad = path.join(f.out, 'bad.tar.gz');
+  execFileSync('tar', ['-czf', bad, '-C', stage, rel]);
+  const r = spawnSync('bash', ['deploy/verify-backup.sh', bad], { env, encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /yasaklı yol/);
 });
 
 test('verify rejects a hand-built archive with a claude dir', (t) => {
@@ -95,6 +120,7 @@ test('offsite round trip through a local bare repo', (t) => {
   const v = spawnSync('bash', ['deploy/verify-backup.sh', '--offsite'], { env, encoding: 'utf8' });
   assert.equal(v.status, 0, v.stdout + v.stderr);
   assert.match(v.stdout, /RESTORE VERIFIED \(1 bots\)/);
+  assert.ok(fs.existsSync(path.join(f.out, 'offsite.ok')));
   const { BOTS_OFFSITE_REMOTE, ...noRemote } = env;
   assert.equal(spawnSync('bash', ['deploy/offsite.sh'], { env: noRemote }).status, 1);
   const { BOTS_BACKUP_PASSFILE, ...noPass } = env;

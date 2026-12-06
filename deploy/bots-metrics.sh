@@ -19,6 +19,9 @@ fi
 last=0
 newest="$(ls -1t "$BK"/daily/*.tar.gz 2>/dev/null | head -1 || true)"
 [[ -n $newest ]] && last="$(stat -c %Y "$newest")"
+# offsite/verify başarı işaretleri (offsite.sh / verify-backup.sh yazar); yoksa 0
+off=0; [[ -f $BK/offsite.ok ]] && off="$(stat -c %Y "$BK/offsite.ok")"
+ver=0; [[ -f $BK/verify.ok ]] && ver="$(stat -c %Y "$BK/verify.ok")"
 
 tmp="$(mktemp "$OUT.XXXXXX")"
 cat >"$tmp" <<EOF
@@ -30,6 +33,10 @@ bots_auth_ok $auth
 bots_running $running
 # TYPE bots_backup_last_success_timestamp_seconds gauge
 bots_backup_last_success_timestamp_seconds $last
+# TYPE bots_offsite_last_success_timestamp_seconds gauge
+bots_offsite_last_success_timestamp_seconds $off
+# TYPE bots_verify_last_success_timestamp_seconds gauge
+bots_verify_last_success_timestamp_seconds $ver
 EOF
 chmod 644 "$tmp"
 mv "$tmp" "$OUT"
