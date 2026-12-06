@@ -66,6 +66,8 @@ test('outcome', () => {
   assert.deepEqual(outcome([{ type: 'text', text: 'x' }]), { status: 'interrupted', result: null, authFailed: false, limited: false });
   assert.equal(outcome([r({ subtype: 'error_during_execution', isError: true, numTurns: 0 })]).status, 'gone');
   assert.equal(outcome([r({ isError: true, numTurns: 3 })]).status, 'error');
+  const lim = outcome([r({ subtype: 'error_during_execution', isError: true, numTurns: 0, text: 'Usage limit reached' })]);
+  assert.deepEqual([lim.status, lim.limited], ['error', true]); // a limit is not a lost session
   const o = outcome([r({ text: 'old' }), r({ text: 'answer' })]);
   assert.equal(o.status, 'done');
   assert.equal(o.result.text, 'answer');

@@ -56,11 +56,11 @@ test('refusals', async () => {
 
 test('pattern rule, length cap, bad entries disable only themselves', async () => {
   const p = { argv: ['/b', '{m}'], args: { m: { pattern: '^[0-9]{4}-[0-9]{2}$' } } };
-  const t = setup({ rep: p, broken: { ...p, args: { m: { pattern: '(' } } }, nofile: { ...p, secrets: { lower: 'bot:key' } }, noarg: { argv: ['/b', '{z}'] }, slow: { ...p, timeoutSec: 121 } }, { commands: ['rep', 'broken', 'nofile', 'noarg', 'slow'] });
+  const t = setup({ rep: p, broken: { ...p, args: { m: { pattern: '(' } } }, nofile: { ...p, secrets: { lower: 'bot:key' } }, noarg: { argv: ['/b', '{z}'] }, split: { ...p, args: { m: { pattern: 'a)|(b' } } }, slow: { ...p, timeoutSec: 121 } }, { commands: ['rep', 'broken', 'nofile', 'noarg', 'slow', 'split'] });
   assert.equal((await t.run(['rep'], { m: '2026-12' })).ok, true);
   assert.equal((await t.run(['rep'], { m: '2026-1' })).ok, false);
   assert.equal((await t.run(['rep'], { m: '2026-12'.padEnd(201, '0') })).ok, false);
-  for (const id of ['broken', 'nofile', 'noarg', 'slow']) assert.equal((await t.run([id], { m: '2026-12' })).ok, false, id);
+  for (const id of ['broken', 'nofile', 'noarg', 'slow', 'split']) assert.equal((await t.run([id], { m: '2026-12' })).ok, false, id);
 });
 
 test('missing _commands.json means no commands', async () => {

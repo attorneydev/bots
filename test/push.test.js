@@ -12,9 +12,9 @@ const mkSub = (ep = 'https://fcm.googleapis.com/fcm/send/abc') => {
   return { endpoint: ep, keys: { p256dh: b64u(e.getPublicKey()), auth: b64u(randomBytes(16)) } };
 };
 
-function setup({ tsUser = 'o@example.com', statuses = [], serverDir = fs.mkdtempSync(path.join(os.tmpdir(), 'push-')), hook } = {}) {
+function setup({ tsUser = 'o@example.com', statuses = [], serverDir = fs.mkdtempSync(path.join(os.tmpdir(), 'push-')), hook, runs = {} } = {}) {
   const handlers = { notify: [], finish: [] };
-  const engine = { on: (ev, fn) => handlers[ev].push(fn) };
+  const engine = { on: (ev, fn) => handlers[ev].push(fn), runView: (b, id) => runs[id] };
   const calls = [];
   let t = 1_000_000;
   const fetch = async (url, opts) => {
@@ -218,4 +218,41 @@ test('persisted before the first attempt; idle flush writes nothing', async () =
   await s.f.flush();
   assert.equal(fs.statSync(path.join(s.serverDir, 'push', 'subs.json')).mtimeMs, before);
   assert.deepEqual(fs.readdirSync(path.join(s.serverDir, 'push')).filter(f => f.endsWith('.tmp')), []);
+});
+
+test('corrupt vapid.json: fixed log text without parse detail, and pushOk is false', () => {
+  const s = setup();
+  fs.mkdirSync(path.join(s.serverDir, 'push'), { recursive: true });
+  fs.writeFileSync(path.join(s.serverDir, 'push', 'vapid.json'), '{"priv":"SECRETVALUE"');
+  const logged = [];
+  const m = test.mock.method(console, 'error', (...a) => logged.push(a.join(' ')));
+  try { s.f.start(); } finally { m.mock.restore(); }
+  assert.deepEqual(logged, ['push: init failed: push: vapid.json is unreadable']);
+  assert.equal(s.f.health().pushOk, false);
+});
+
+test('a scheduled run resumed after a hold still gets its result push; a chat run does not', async () => {
+  const runs = {
+    a: { bot: 'x', trigger: 'schedule', id: 'a' },
+    b: { bot: 'x', trigger: 'resume', id: 'b', parentId: 'a' },
+    c: { bot: 'x', trigger: 'chat', id: 'c' },
+    d: { bot: 'x', trigger: 'resume', id: 'd', parentId: 'c' },
+  };
+  const s = setup({ runs });
+  await s.call('POST', ['push', 'subscribe'], mkSub());
+  s.fire('finish', { ...runs.d, status: 'done', resultText: 'chat' }); await s.f.flush();
+  assert.equal(s.calls.length, 0);
+  s.fire('finish', { ...runs.b, status: 'done', resultText: 'sched' }); await s.f.flush();
+  assert.equal(s.calls.length, 1);
+});
+
+test('close during a flush still persists the entries already delivered', async () => {
+  let s;
+  s = setup({ hook: async () => { s.f.close(); } });
+  await s.call('POST', ['push', 'subscribe'], mkSub());
+  s.fire('notify', { bot: 'x', text: 'one', at: 'z' });
+  s.fire('notify', { bot: 'x', text: 'two', at: 'z' });
+  await s.f.flush();
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.read('outbox.jsonl').trim().split('\n').length, 1); // the delivered one is gone from disk
 });

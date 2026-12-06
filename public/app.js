@@ -173,4 +173,5 @@ addEventListener('hashchange', openFromHash);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 loadList();
-openFromHash();
+// after every feature script has registered its hooks (builder.js): a cold #bot=... load must see them
+addEventListener('DOMContentLoaded', openFromHash);

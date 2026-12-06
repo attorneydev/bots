@@ -34,7 +34,7 @@ test('runArgv loads only the flag settings', () => {
   assert.equal(a[a.indexOf('--fallback-model') + 1], 'haiku');
 });
 
-const head = ['systemd-run', '--unit', 'bots-news-20261205080910-ab12', '--collect', '--quiet', '--slice=agents.slice', '--uid=bot-news', '--gid=bot-news'];
+const head = ['systemd-run', '--unit', 'bots-news-20261205080910-ab12', '--collect', '--quiet', '--expand-environment=no', '--slice=agents.slice', '--uid=bot-news', '--gid=bot-news'];
 const D = '/srv/apps/bots-data';
 const props = [
   `WorkingDirectory=${D}/news`, 'RuntimeMaxSec=1800', 'StandardInput=file:/d/p', 'StandardOutput=file:/d/s', 'StandardError=file:/d/e',

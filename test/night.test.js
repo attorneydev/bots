@@ -10,7 +10,7 @@ import { sandboxProps } from '../lib/unit.js';
 const dirs = [];
 afterEach(() => { test.mock.timers.reset(); while (dirs.length) fs.rmSync(dirs.pop(), { recursive: true, force: true }); });
 
-function mk({ presets = { ops: 'ops', ops2: 'ops', res: 'research' }, iso = '2026-12-06T00:30:00Z', tz = 'UTC', spawn } = {}) {
+function mk({ paused = new Set(), presets = { ops: 'ops', ops2: 'ops', res: 'research' }, iso = '2026-12-06T00:30:00Z', tz = 'UTC', spawn } = {}) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'night-'));
   dirs.push(d);
   const cfg = loadConfig({ BOTS_DATA: d, BOTS_HOME: `${d}/h`, BOTS_SECRETS: `${d}/s`, BOTS_TZ: tz });
@@ -25,10 +25,10 @@ function mk({ presets = { ops: 'ops', ops2: 'ops', res: 'research' }, iso = '202
     if (spawn) return spawn();
     return new Promise((res) => waiters.push(res));
   };
-  const engine = { botDef: (b) => (presets[b] ? { preset: presets[b] } : null), notify: (b, x) => notes.push([b, x]) };
+  const engine = { isPaused: (b) => paused.has(b), botDef: (b) => (presets[b] ? { preset: presets[b] } : null), notify: (b, x) => notes.push([b, x]) };
   const f = createNightFeature({ cfg, engine, exec, now: () => t.v });
   const add = (bot, command = 'echo hi') => f.ctl.night(bot, ['add'], { command });
-  return { f, cfg, calls, notes, t, waiters, add, sys, presets };
+  return { f, cfg, calls, notes, t, waiters, add, sys, presets, paused };
 }
 const spawns = (m) => m.calls.filter((c) => c[0] === m.cfg.sudo);
 const flush = () => new Promise((r) => setImmediate(r));
@@ -203,7 +203,7 @@ test('restart with the unit still alive: queue waits, then job ends with exit nu
 });
 
 test('close() stops a tick that is waiting on systemctl', async () => {
-  const m = mk();
+  const m = mk({ iso: '2026-12-06T01:30:00Z' }); // inside the window: without the closed check the pending job would start
   const { id } = m.add('ops');
   const file = path.join(m.cfg.serverDir, 'night', 'ops.json');
   const jobs = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -218,4 +218,46 @@ test('close() stops a tick that is waiting on systemctl', async () => {
   m.f.close();
   await flush(); await flush();
   assert.equal(spawns(m).length, 0);
+});
+
+test('a paused bot (or all paused) keeps its job pending; it runs after unpause', async () => {
+  test.mock.timers.enable({ apis: ['setInterval'] });
+  const m = mk();
+  await m.f.start();
+  m.add('ops');
+  m.paused.add('ops');
+  await minute(m, '2026-12-06T01:00:00Z');
+  assert.equal(spawns(m).length, 0);
+  assert.equal(m.f.ctl.night('ops', ['list'], {}).jobs[0].status, 'pending');
+  m.paused.delete('ops');
+  await minute(m, '2026-12-06T01:01:00Z');
+  assert.equal(spawns(m).length, 1);
+  m.f.close();
+});
+
+test('a paused bot does not block another bot\'s job', async () => {
+  test.mock.timers.enable({ apis: ['setInterval'] });
+  const m = mk();
+  await m.f.start();
+  m.add('ops');
+  m.t.v = new Date('2026-12-06T00:30:01Z');
+  m.add('ops2');
+  m.paused.add('ops');
+  await minute(m, '2026-12-06T01:00:00Z');
+  assert.equal(spawns(m).length, 1);
+  assert.ok(spawns(m)[0][1].includes('--uid=bot-ops2'));
+  m.f.close();
+});
+
+test('close() while a job runs: the job is not recorded as finished', async () => {
+  test.mock.timers.enable({ apis: ['setInterval'] });
+  const m = mk();
+  await m.f.start();
+  m.add('ops');
+  await minute(m, '2026-12-06T01:00:00Z');
+  m.f.close();
+  m.waiters[0]({ code: -1, stdout: '', stderr: '' });
+  await flush();
+  assert.equal(m.notes.length, 0);
+  assert.equal(m.f.ctl.night('ops', ['list'], {}).jobs[0].status, 'running');
 });

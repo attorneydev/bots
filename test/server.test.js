@@ -55,7 +55,7 @@ test('features: built after the engine, start/close called in order', async () =
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-test('features: route and ctl command reach the started server; start failure closes features; duplicate ctl name refused', async () => {
+test('features: route and ctl command reach the started server; a failing feature start is logged and does not stop the server; duplicate ctl name refused', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bots-feat2-'));
   const cfg = { ...loadConfig({ BOTS_DATA: path.join(tmp, 'data'), BOTS_HOME: path.join(tmp, 'home'), PORT: '0' }), hosts: ['127.0.0.1'] };
   const log = [];
@@ -79,7 +79,12 @@ test('features: route and ctl command reach the started server; start failure cl
   } finally { await s.stop(); }
 
   const failing = () => ({ name: 'f', start: async () => { await new Promise(r => setTimeout(r, 50)); throw new Error('nope'); }, close: () => { log.push('closed'); } });
-  await assert.rejects(startServer({ cfg, createEngine: () => fake, features: [failing] }), /nope/);
+  const errs = [];
+  const m = test.mock.method(console, 'error', (...a) => errs.push(a.join(' ')));
+  let s2;
+  try { s2 = await startServer({ cfg, createEngine: () => fake, features: [failing] }); } finally { m.mock.restore(); }
+  assert.deepEqual(errs, ['f start failed: nope']); // a feature that cannot start must not stop the server
+  await s2.stop();
   assert.deepEqual(log, ['closed']);
 
   const dup = n => () => ({ name: n, ctl: { same: () => ({ ok: true }) } });
@@ -91,11 +96,16 @@ test('features: route and ctl command reach the started server; start failure cl
 
 test('default features boot against the real engine, /health merges feature fields, stop leaves nothing running', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bots-boot-'));
-  const base = loadConfig({ BOTS_DATA: path.join(tmp, 'data'), BOTS_HOME: path.join(tmp, 'home'), BOTS_OPT: path.join(tmp, 'opt'), BOTS_TZ: 'UTC', PORT: '0' });
+  const base = loadConfig({ BOTS_DATA: path.join(tmp, 'data'), BOTS_HOME: path.join(tmp, 'home'), BOTS_OPT: path.join(tmp, 'opt'), BOTS_SECRETS: path.join(tmp, 'vault'), BOTS_TZ: 'UTC', PORT: '0' });
   const cfg = { ...base, hosts: ['127.0.0.1'] }; // port 0: the Host header carries no port
   fs.mkdirSync(cfg.home, { recursive: true });
   const live = () => process.getActiveResourcesInfo().filter(r => /Timeout|ServerWrap|Immediate/.test(r)).length;
   const before = live();
+  // unref-ed intervals are invisible to getActiveResourcesInfo: track them by hand
+  const open = new Set();
+  const realSet = globalThis.setInterval, realClear = globalThis.clearInterval;
+  globalThis.setInterval = (...a) => { const h = realSet(...a); open.add(h); return h; };
+  globalThis.clearInterval = h => { open.delete(h); return realClear(h); };
   const s = await startServer({ cfg, exec: async () => ({ code: 0, stdout: '', stderr: '' }) });
   let body;
   try {
@@ -105,8 +115,10 @@ test('default features boot against the real engine, /health merges feature fiel
       x.on('data', d => { b += d; });
       x.on('end', () => res({ status: x.statusCode, json: JSON.parse(b) }));
     }).on('error', rej));
-  } finally { await s.stop(); }
+  } finally { await s.stop(); globalThis.setInterval = realSet; globalThis.clearInterval = realClear; }
+  assert.equal(open.size, 0, 'an interval was left running after stop()');
   assert.ok(body.json && typeof body.json.ok === 'boolean', 'engine health keys present');
+  assert.equal(body.json.pushOk, true, 'feature-only field (push) merged into /health');
   assert.ok(Object.keys(body.json).length > 6, `expected merged feature fields, got ${Object.keys(body.json).join(',')}`);
   await new Promise(r => setTimeout(r, 100));
   assert.ok(live() <= before, `timers or servers left after stop(): ${process.getActiveResourcesInfo().join(',')}`);

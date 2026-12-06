@@ -20,6 +20,7 @@ Using Claude this way is subject to Anthropic's usage policy for automated use; 
 
 ```
 bin/bots-admin init                     # users, directories, shared _common.md, builder bot (safe to re-run)
+                                        # note: _common.md is copied only when missing; on an existing install edit <BOTS_HOME>/_common.md by hand (see templates/_common.md: `bots night`, `bots secret-run`)
 bin/bots-admin install                  # copy guard, wrapper and bin helpers to /opt/bots/current
 bin/bots-admin create mybot --description "what it does" --preset research
 bin/bots-admin list
@@ -61,7 +62,7 @@ Edit `bot.json`, then `systemctl kill -s HUP --kill-whom=main bots.service` to r
 
 The server sends Web Push to subscribed devices (`GET /api/push/key`, `POST /api/push/subscribe`, `/unsubscribe`,
 `/test`; at most 20 subscriptions). A push goes out for every bot notification (`bots notify`, and the platform's own: usage-limit hold, night job end,
-failed auto purge, interrupted run), when a run ends in `error`, and when a scheduled run ends `done`; plain chat runs
+failed auto purge, interrupted run), when a run ends in `error`, and when a scheduled or webhook run ends `done` (also when it was resumed after a usage-limit hold or a reboot; the original trigger counts); plain chat runs
 that finish normally do not push. The endpoint must be `https:` on a known
 push service (Apple, FCM, Mozilla, Windows), otherwise 400. In the app: menu, "Bildirimler", "Bildirimleri aç". On
 iPhone the app must first be added to the Home Screen. Network errors, 5xx, 408 and 429 are retried every 60 s and dropped after 24 h; any other 4xx drops the message at once; a
@@ -127,10 +128,10 @@ exist, there is no definition). Recover by hand:
 `sudo rm -rf --one-file-system <BOTS_DATA>/<name>` (default `/srv/apps/bots-data/<name>`), then
 `bin/bots-admin purge <name> --yes`.
 
-**New bot builder.** `bots-admin init` creates a special bot called `builder` (preset `draft`: no tools at all; `draft` is
+**New bot builder.** `bots-admin init` creates a special bot called `builder` (preset `draft`: an empty tool allow list, so it can use no tools that need permission; `draft` is
 for the builder only). `init` is safe to re-run: it rewrites the builder's `bot.json` and `CLAUDE.md` from
 `templates/builder/` every time (change the templates, not the copies), completes a half-made builder, and restores a
-builder that is in the trash instead of creating a second one. An existing install runs `init` once to get it. Menu,
+builder that is in the trash instead of creating a second one. An existing install runs `init` once to get it. `deploy/ship.sh` does not run `bots-admin init`, so a change to `templates/builder/` reaches production only when `init` is run by hand. Menu,
 "Yeni bot", opens its chat: it asks for the name, the purpose and the details, then replies with a summary and a draft.
 The app turns the draft into a card where you can edit name, description, preset, model, effort, timeout and
 instructions, and "Botu oluştur" creates the bot. The builder never creates anything itself and explains `ops` before
@@ -142,7 +143,7 @@ is missing or unreadable gets a new one and its 7 days count from that moment. "
 (type the name to confirm) purges it now, as does the hourly automatic purge once the 7 days have passed; the automatic
 purge skips a name that exists both live and in the trash (one notification). A purge deletes the bot's data and vault dir
 and its Linux user; if files owned by that user remain elsewhere, the user is kept and the API reply lists the paths. A
-failed automatic purge sends a notification. These actions run one at a time.
+failed automatic purge sends a notification. Trashing also stops the bot's running night job and drops its waiting runs; a purge deletes its night queue file. These actions run one at a time.
 
 ### Night queue
 
@@ -150,15 +151,15 @@ An `ops` bot can queue a heavy shell command for the night: `bots night COMMAND.
 `bots night list`. At most 5 jobs per bot are pending. Jobs start between 01:00 and 06:00 in `BOTS_TZ`, one at a time
 on the whole machine, as the bot's own user in its own sandbox with `Nice=15`, `CPUWeight=20` and a 4 hour limit. `$VAR` and `$$` in the command reach the shell unchanged (systemd expansion is off). The
 output goes to `night/<id>.log` in the bot's data dir, and a notification arrives when the job ends. After a server
-restart a job whose unit is gone is marked finished with no exit code and notified. Night jobs cannot be cancelled yet.
+restart a job whose unit is gone is marked finished with no exit code and notified. A paused bot's pending jobs (and all jobs while everything is paused) are skipped and stay pending until it is resumed. Night jobs cannot be cancelled yet.
 
 ### Usage limit
 
 When Claude reports a usage or rate limit, the run is marked `limited` and all bots, priority ones too, stop starting new
 runs for `BOTS_LIMIT_HOLD_MIN` minutes (default 30). One notification per hold ("Usage limit reached; bots wait until
 HH:MM"), shown as a banner in the app and as `limitedUntil` in `/health`. The hold survives a restart. When it ends,
-queued runs start and the limited run is retried once, resuming its session; a run gets one retry in total, also across a
-"gone" retry, and a retry that hits the limit again is not retried.
+queued runs start and the limited run is retried once, resuming its session; a run chain gets at most one usage-limit retry and at most one
+"gone" retry (a lost session; both can happen in the same chain), and a retry that hits the limit again is not retried.
 
 ## Security model
 

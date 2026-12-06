@@ -23,9 +23,11 @@ test('cpuPct: busy share of the delta, guest columns not double counted', () => 
   assert.equal(cpuPct(STAT1, STAT1), 0);
 });
 test('memPct uses MemAvailable', () => assert.equal(memPct(MEM), 20.8));
-test('netBps sums all interfaces except lo', () => {
-  // enx +7000/+2000, docker0 +1000/0 over 2 s
-  assert.deepEqual(netBps(NET1, NET2, 2), { rxBps: 4000, txBps: 1000 });
+test('netBps sums physical interfaces only (not lo, docker*, veth*, br-*, tailscale*)', () => {
+  // enx +7000/+2000 over 2 s; docker0 +1000 is virtual and ignored
+  assert.deepEqual(netBps(NET1, NET2, 2), { rxBps: 3500, txBps: 1000 });
+  const virt = ['veth1a', 'br-abc', 'tailscale0'].map(n => `${n}: 9000000 1 0 0 0 0 0 0 9000000 1 0 0 0 0 0 0\n`).join('');
+  assert.deepEqual(netBps(NET1, NET2 + virt, 2), { rxBps: 3500, txBps: 1000 });
   assert.deepEqual(netBps(NET2, NET1, 2), { rxBps: 0, txBps: 0 });
 });
 test('tempC prefers x86_pkg_temp, else max, else null', () => {

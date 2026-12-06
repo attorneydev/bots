@@ -44,7 +44,7 @@ export async function startServer({ cfg, exec = execP, createEngine = realEngine
   try {
     ctl = createCtlServer({ cfg, names: engine.names(), handle: (bot, req) => handleCtl(bot, req, { ...engine.ctlContext(), commands }) });
     await engine.start(); // reload() inside calls onReload -> ctl.sync
-    for (const f of feats) await f.start?.();
+    for (const f of feats) { try { await f.start?.(); } catch (e) { console.error(`${f.name} start failed: ${e.message}`); } } // one feature must not stop the server
   } catch (e) {
     engine.close();
     for (const f of feats) { try { await f.close?.(); } catch { /* best effort */ } }

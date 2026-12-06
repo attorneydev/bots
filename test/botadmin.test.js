@@ -19,6 +19,7 @@ function setup({ failOn, failOnce, find } = {}) {
   fs.writeFileSync(userdb, 'bot-ghost:x:1:1::/x:/bin/false\n');
   const calls = [];
   let reloads = 0;
+  const dropped = [];
   const notes = [];
   let gate = 0;
   const exec = async (cmd, argv) => {
@@ -34,7 +35,7 @@ function setup({ failOn, failOnce, find } = {}) {
     return { code: 0, stdout: '', stderr: '' };
   };
   const concurrent = { on: false, cur: 0, max: 0 };
-  const engine = { names: () => fs.readdirSync(cfg.home).filter(n => !n.startsWith('_')), reload: () => { reloads++; }, notify: (b, t) => notes.push([b, t]) };
+  const engine = { names: () => fs.readdirSync(cfg.home).filter(n => !n.startsWith('_')), reload: () => { reloads++; }, dropWaiting: n => dropped.push(n), notify: (b, t) => notes.push([b, t]) };
   const t = new Date('2026-12-06T12:00:00Z');
   const f = createBotAdminFeature({ cfg, engine, exec, now: () => t, userdb });
   const call = async (method, seg, body = {}) => {
@@ -43,7 +44,7 @@ function setup({ failOn, failOnce, find } = {}) {
     try { const h = await f.route(ctx); if (!h) return 'unhandled'; } catch (e) { return { code: e.status, data: { error: e.message } }; }
     return out;
   };
-  return { cfg, f, calls, call, notes, reloads: () => reloads, userdb, concurrent };
+  return { cfg, f, calls, call, notes, reloads: () => reloads, dropped, userdb, concurrent };
 }
 const body = (o = {}) => ({ name: 'a1', description: 'd', preset: 'ops', instructions: 'hi', ...o });
 
@@ -91,6 +92,7 @@ test('trash / list / restore round trip', async () => {
   s.calls.length = 0;
   assert.deepEqual(await s.call('POST', ['bots', 'a1', 'trash']), { code: 200, data: { ok: true } });
   assert.deepEqual(s.calls, trashSteps(s.cfg, 'a1'));
+  assert.deepEqual(s.dropped, ['a1']); // waiting runs of the trashed bot are dropped
   assert.ok(!fs.existsSync(path.join(s.cfg.home, 'a1')));
   const l = (await s.call('GET', ['trash'])).data;
   assert.equal(l.length, 1);
@@ -250,4 +252,16 @@ test('purge 409: capped paths with count, find failure says so, auto purge notif
   await g.f.autoPurge();
   assert.equal(g.notes.length, 1);
   assert.match(g.notes[0][1], /files still owned.*bots-admin purge a1 --yes/);
+});
+
+test('create: a failing local write is rolled back like a failing step', async () => {
+  const s = setup();
+  const real = fs.writeFileSync;
+  const m = test.mock.method(fs, 'writeFileSync', (p, ...a) => { if (String(p).endsWith('CLAUDE.md')) throw new Error('disk full'); return real(p, ...a); });
+  let r;
+  try { r = await s.call('POST', ['bots'], body()); } finally { m.mock.restore(); }
+  assert.equal(r.code, undefined); // not an HTTP error with a status: the caller's 500 path
+  assert.ok(!fs.existsSync(path.join(s.cfg.home, 'a1')));
+  assert.ok(s.calls.some(a => a[0] === 'userdel' && a[1] === 'bot-a1'));
+  assert.equal((await s.call('POST', ['bots'], body())).code, 201);
 });
