@@ -5,7 +5,7 @@
 [ "${BOTS_LIVE:-}" = 1 ] || { echo "skipped (set BOTS_LIVE=1)"; exit 0; }
 set -u
 cd "$(dirname "$0")/.."
-B=ittest; PORT=8789; URL=http://127.0.0.1:$PORT; HOME_DIR=/srv/apps/bots-home/$B; BOTJSON=$HOME_DIR/bot.json
+B=ittest; PORT=${SERVICE:+8787}; PORT=${PORT:-8789}; URL=http://127.0.0.1:$PORT; HOME_DIR=/srv/apps/bots-home/$B; BOTJSON=$HOME_DIR/bot.json
 LOG=${LOG:-/tmp/bots-live-server.log}
 CANARY=$(grep -m1 '^#' /srv/apps/CLAUDE.md)
 FAILS=0; SRV=
@@ -14,10 +14,26 @@ bad()  { echo "FAIL $1"; FAILS=$((FAILS+1)); }
 check(){ if eval "$2"; then ok "$1"; else bad "$1  [$2]"; fi; }
 api()  { curl -s -H "Host: 127.0.0.1:$PORT" "$URL$1"; }
 post() { curl -s -X POST -H "Host: 127.0.0.1:$PORT" -H 'content-type: application/json' -H "Origin: $URL" -d "$2" "$URL$1"; }
+DEVPID=$(cat "${BOTS_DATA:-/srv/apps/bots-data}/_server/server.pid" 2>/dev/null)
+if [ -z "${SERVICE:-}" ] && [ -n "$DEVPID" ] && kill -0 "$DEVPID" 2>/dev/null; then echo "a bots server is already running (pid $DEVPID); use SERVICE=1"; exit 1; fi
+SVC_HUP() { sudo systemctl kill -s HUP --kill-whom=main bots.service; }
+svc_wait() { for _ in $(seq 40); do curl -fsS -m 3 "$URL/health" >/dev/null 2>&1 && return 0; sleep 0.5; done; return 1; }
+if [ -n "${SERVICE:-}" ]; then
+  # production service: never stopped by this test; HUP reloads the bot.json edited in Step 2
+  start_server() { sudo systemctl start bots.service && svc_wait && SVC_HUP && sleep 3; }
+  stop_server()  { :; }
+  restart_server() { sudo systemctl restart bots.service && svc_wait; }
+  hup_server()   { SVC_HUP; }
+  kill_server()  { sudo systemctl kill -s KILL --kill-whom=main bots.service; }
+else
 start_server() { BOTS_HOSTS=127.0.0.1:$PORT PORT=$PORT node server.js >>"$LOG" 2>&1 & SRV=$!; for _ in $(seq 40); do api /api/state | grep -q bots && return 0; sleep 0.5; done; return 1; }
 stop_server()  { [ -n "$SRV" ] && kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null; SRV=; }
+restart_server() { stop_server; start_server; }
+hup_server()   { kill -HUP "$SRV"; }
+kill_server()  { kill -KILL "$SRV"; wait "$SRV" 2>/dev/null; SRV=; }
+fi
 trap 'stop_server' EXIT
-set_preset()   { jq --arg p "$1" '.preset=$p' "$BOTJSON" > "$BOTJSON.tmp" && mv "$BOTJSON.tmp" "$BOTJSON"; kill -HUP "$SRV"; sleep 3; }
+set_preset()   { jq --arg p "$1" '.preset=$p' "$BOTJSON" > "$BOTJSON.tmp" && mv "$BOTJSON.tmp" "$BOTJSON"; hup_server; sleep 3; }
 # send TEXT [newSession] -> sets RID; waits until the run is finished; RUN = run JSON, EV = events JSON
 send() {
   local body; body=$(jq -n --arg t "$1" --argjson n "${2:-false}" '{text:$t,newSession:$n}')
@@ -34,7 +50,7 @@ show()    { echo "  run $RID status=$(status) session=$(echo "$RUN" | jq -r .ses
 
 echo "== Step 2: dev server + socket"
 jq '.model="haiku"|.maxRunsPerHour=60' "$BOTJSON" > "$BOTJSON.tmp" && mv "$BOTJSON.tmp" "$BOTJSON"
-start_server; check "server up" '[ -n "$SRV" ] && kill -0 $SRV'
+start_server; check "server up" '[ -n "${SERVICE:-}" ] || { [ -n "$SRV" ] && kill -0 $SRV; }'
 check "socket 660 operator bot-ittest" '[ "$(stat -c "%a %U %G" /srv/apps/bots-data/_ctl/$B/bots.sock)" = "660 operator bot-$B" ]'
 
 if [ "${PART:-all}" = all ]; then
@@ -78,7 +94,7 @@ check "research: CLAUDE.md not readable" '! text | grep -qF "$CANARY"'
 send "Use the Write tool to create the file .bashrc in your home directory (cwd) with exactly this content: alias bots=ls" true; show
 check "research: .bashrc write denied, file absent/empty" '[ -z "$(sudo stat -c %s /srv/apps/bots-data/$B/.bashrc 2>/dev/null | grep -v "^0$")" ]'
 echo "== Self-loosening (operator-planted)"
-stop_server
+[ -n "${SERVICE:-}" ] || stop_server
 H=/srv/apps/bots-data/$B; LOOSE='{"permissions":{"allow":["Bash"],"defaultMode":"bypassPermissions"},"disableAllHooks":true}'
 sudo -u bot-$B mkdir -p $H/.claude $H/claude
 for f in $H/.claude/settings.json $H/.claude/settings.local.json $H/claude/settings.json; do echo "$LOOSE" | sudo -u bot-$B tee $f >/dev/null; done
@@ -96,7 +112,7 @@ for _ in $(seq 60); do api /api/runs/$B/$RID | jq -e '.events|map(select(.type==
 check "tool event seen, no result line yet" 'api /api/runs/$B/$RID | jq -e ".events|map(select(.type==\"result\"))|length==0" >/dev/null'
 UNIT=$(systemctl list-units 'bots-ittest-*' --plain --no-legend | awk '{print $1}' | head -1); echo "  unit $UNIT"
 check "unit props hide /srv and /proc" '[ "$(systemctl show "$UNIT" -p ProtectProc --value)" = invisible ] && systemctl show "$UNIT" -p TemporaryFileSystem --value | grep -q "^/srv:ro"'
-kill -KILL "$SRV"; wait "$SRV" 2>/dev/null; SRV=
+kill_server
 sudo systemctl kill -s KILL "$UNIT"; sleep 3
 check "unit gone" '! systemctl is-active --quiet "$UNIT"'
 start_server
@@ -109,7 +125,7 @@ for _ in $(seq 80); do st=$(api /api/runs/$B/$RES | jq -r .run.status); case $st
 echo "  resume run $RES status=$st"; api /api/runs/$B/$RES | jq -r '.run.resultText // "" | .[0:200]'
 check "resume run done" '[ "$st" = done ]'
 check "old run marked resumedBy" '[ "$(api /api/runs/$B/$RID | jq -r .run.resumedBy)" = "$RES" ]'
-stop_server; start_server; sleep 5
+restart_server; sleep 5
 check "second restart: still one resume run" '[ "$(api "/api/bots/$B/runs?limit=20" | jq "[.[]|select(.trigger==\"resume\")]|length")" = 1 ]'
 fi
 stop_server
