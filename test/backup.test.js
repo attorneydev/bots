@@ -74,6 +74,7 @@ test('verify rejects a hand-built archive with a claude dir', (t) => {
 
 test('offsite round trip through a local bare repo', (t) => {
   const f = fixture(t);
+  for (let i = 0; i < 3000; i++) f.w(path.join(f.data, `alpha/memory/bulk/file-with-a-longish-name-${i}.md`)); // listing > 64 KB (SIGPIPE regression)
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'off-'));
   t.after(() => fs.rmSync(d, { recursive: true, force: true }));
   const bare = path.join(d, 'remote.git'), pf = path.join(d, 'pf'), gh = path.join(d, 'gnupg');
@@ -86,11 +87,31 @@ test('offsite round trip through a local bare repo', (t) => {
   const o = spawnSync('bash', ['deploy/offsite.sh'], { env, encoding: 'utf8' });
   assert.equal(o.status, 0, o.stdout + o.stderr);
   assert.equal(execFileSync('git', ['--git-dir', bare, 'log', '--oneline'], { encoding: 'utf8' }).trim().split('\n').length, 1);
+  const day = fs.readdirSync(path.join(f.out, 'daily'))[0].replace('.tar.gz', '');
+  const tree = execFileSync('git', ['--git-dir', bare, 'ls-tree', '-r', '--name-only', 'main'], { encoding: 'utf8' }).trim().split('\n');
+  assert.deepEqual(tree.sort(), [`backups/${day}.gpg`, 'manifest.txt']);
+  const blob = execFileSync('git', ['--git-dir', bare, 'show', `main:backups/${day}.gpg`]);
+  assert.notDeepEqual([...blob.subarray(0, 2)], [0x1f, 0x8b]);
   const v = spawnSync('bash', ['deploy/verify-backup.sh', '--offsite'], { env, encoding: 'utf8' });
   assert.equal(v.status, 0, v.stdout + v.stderr);
   assert.match(v.stdout, /RESTORE VERIFIED \(1 bots\)/);
   const { BOTS_OFFSITE_REMOTE, ...noRemote } = env;
   assert.equal(spawnSync('bash', ['deploy/offsite.sh'], { env: noRemote }).status, 1);
+  const { BOTS_BACKUP_PASSFILE, ...noPass } = env;
+  assert.equal(spawnSync('bash', ['deploy/offsite.sh'], { env: noPass }).status, 1);
+  assert.equal(spawnSync('bash', ['deploy/offsite.sh'], { env }).status, 1); // same day already pushed
+});
+
+test('verify rejects a forbidden entry at the head of a large listing', (t) => {
+  const f = fixture(t);
+  const stage = path.join(f.out, 'stage'), rel = f.data.slice(1);
+  f.w(path.join(stage, rel, 'alpha/claude/x'));
+  for (let i = 0; i < 3000; i++) f.w(path.join(stage, rel, `alpha/memory/file-with-a-longish-name-${i}.md`));
+  const arc = path.join(f.out, 'big.tar.gz');
+  execFileSync('tar', ['-czf', arc, '-C', stage, rel]);
+  const r = spawnSync('bash', ['deploy/verify-backup.sh', arc], { env: f.env, encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /yasaklı yol/);
 });
 
 test('verify: no archives exits non-zero with message', (t) => {

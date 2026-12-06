@@ -11,10 +11,10 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 if [[ ${1:-} == --offsite ]]; then
   : "${BOTS_OFFSITE_REMOTE:?BOTS_OFFSITE_REMOTE tanımlı değil}" "${BOTS_BACKUP_PASSFILE:?BOTS_BACKUP_PASSFILE tanımlı değil}"
-  git clone -q -b main "$BOTS_OFFSITE_REMOTE" "$tmp/off" || { echo "offsite clone başarısız" >&2; exit 1; }
+  git clone -q --depth 1 -b main "$BOTS_OFFSITE_REMOTE" "$tmp/off" || { echo "offsite clone başarısız" >&2; exit 1; }
   enc="$(ls -1 "$tmp"/off/backups/*.gpg 2>/dev/null | sort | tail -1 || true)"
   [[ -n $enc ]] || { echo "offsite yedek bulunamadı" >&2; exit 1; }
-  gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$BOTS_BACKUP_PASSFILE" -d -o "$tmp/offsite.tar.gz" "$enc" \
+  gpg --batch --no-symkey-cache --quiet --pinentry-mode loopback --passphrase-file "$BOTS_BACKUP_PASSFILE" -d -o "$tmp/offsite.tar.gz" "$enc" \
     || { echo "offsite çözme başarısız" >&2; exit 1; }
   arc="$tmp/offsite.tar.gz"
 else
@@ -24,7 +24,8 @@ fi
 mkdir "$tmp/x"
 
 tar -xzf "$arc" -C "$tmp/x" || { echo "açma başarısız: $arc" >&2; exit 1; }
-if tar -tzf "$arc" | grep -Eq "$BAD"; then echo "yedekte yasaklı yol var: $arc"; exit 1; fi
+list="$(tar -tzf "$arc")" || { echo "liste başarısız: $arc" >&2; exit 1; }
+if grep -Eq "$BAD" <<<"$list"; then echo "yedekte yasaklı yol var: $arc"; exit 1; fi
 
 node --input-type=module - "$REPO" "$tmp/x${HOME_DIR}" "$HOME_DIR" <<'JS'
 const [repo, restored, live] = process.argv.slice(2);

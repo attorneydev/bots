@@ -22,7 +22,7 @@ Environment=BOTS_BACKUP_PASSFILE=/home/operator/.secrets/bots-backup/passphrase"
 
 unit() { # ad kullanıcı komut zaman [ek-Service-satırları] -- log: $BK/<ad>.log (ad = birim adı, "bots-" olmadan)
   local n="${1#bots-}" log="" net=""
-  # ek satır verilen (offsite) birimler GitHub'a ulaşır: ağ hazır olsun
+  # 5. argüman (ek Service satırları) ağ birimi de ekler: ek satır verilen (offsite) birimler GitHub'a ulaşır: ağ hazır olsun
   [[ -n ${5:-} ]] && net="After=network-online.target
 Wants=network-online.target"
   [[ $1 != bots-metrics ]] && log="StandardOutput=append:$BK/$n.log
@@ -79,7 +79,7 @@ if [[ ${OFFSITE:-} == 1 ]]; then
   unit bots-offsite-verify operator "$APP/deploy/verify-backup.sh --offsite" "Mon 07:15"   "$OFFSITE_ENV"
   timers+=(bots-offsite.timer bots-offsite-verify.timer)
 else
-  echo "offsite kapalı (OFFSITE=1 ile aç)"
+  echo "offsite birimlerine dokunulmadı (açmak için OFFSITE=1)"
 fi
 
 step "3/3 etkinleştir"
