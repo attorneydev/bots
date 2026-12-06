@@ -117,7 +117,7 @@ test('placeholder rules: argv[0] placeholder, unknown placeholder, timeoutSec bo
     tf: { argv: ['/b'], timeoutSec: 1.5 }, t1: { argv: ['/b'], timeoutSec: 1 }, dflt: { argv: ['/b'] },
   }, { commands: ['p0', 'noarg', 't0', 'tf', 't1', 'dflt'] });
   assert.equal((await t.run(['p0'], { p: '../x' })).ok, false);
-  assert.equal((await t.run(['noarg'], {})).ok, false);
+  assert.equal((await t.run(['noarg'], { p: 'x' })).error, 'unknown command'); // {z} has no args.z; the call itself is well-formed
   assert.equal((await t.run(['t0'], {})).ok, false);
   assert.equal((await t.run(['tf'], {})).ok, false);
   assert.equal(t.calls.length, 0);
