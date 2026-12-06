@@ -14,6 +14,13 @@ test('loadConfig defaults and overrides', () => {
   assert.throws(() => loadConfig({ PORT: 'x' }));
   assert.throws(() => loadConfig({ BOTS_MAX_PARALLEL: 'x' }));
 });
+test('loadConfig validates BOTS_MAX_PARALLEL and BOTS_TZ', () => {
+  assert.throws(() => loadConfig({ BOTS_MAX_PARALLEL: '0' }), /BOTS_MAX_PARALLEL/);
+  assert.throws(() => loadConfig({ BOTS_TZ: 'Mars/Base' }), /BOTS_TZ/);
+  assert.equal(loadConfig({ BOTS_TZ: 'Asia/Kolkata' }).tz, 'Asia/Kolkata');
+  assert.equal(loadConfig({ BOTS_MAX_PARALLEL: '1' }).maxParallel, 1);
+  assert.equal(loadConfig({ PORT: '0' }).port, 0);
+});
 test('regexes', () => {
   assert.ok(NAME_RE.test('my-bot') && !NAME_RE.test('a') && !NAME_RE.test('Bad') && !NAME_RE.test('x-'));
   assert.ok(RUN_ID_RE.test('20261205-101500-ab12') && !RUN_ID_RE.test('../x'));
