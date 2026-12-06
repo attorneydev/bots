@@ -40,5 +40,9 @@ console.log(`RESTORE VERIFIED (${na.length} bots)`);
 JS
 )" || { echo "$out"; exit 1; }
 echo "$out"
-# staleness marker for bots-metrics.sh
-touch "$DEST/verify.ok.$$" && mv "$DEST/verify.ok.$$" "$DEST/verify.ok"
+# bots-metrics.sh için tazelik işareti: --offsite ayrı işaret yazar; elle verilen arşiv işaret yazmaz
+marker=verify.ok
+[[ ${1:-} == --offsite ]] && marker=offsite-verify.ok
+if [[ $# -eq 0 || ${1:-} == --offsite ]]; then
+  touch "$DEST/$marker.$$" && mv "$DEST/$marker.$$" "$DEST/$marker"
+fi

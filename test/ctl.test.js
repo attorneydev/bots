@@ -209,3 +209,103 @@ test('close() resolves promptly with a held connection', async () => {
   await srv.close();
   assert.ok(Date.now() - t0 < 1000);
 });
+
+test('ctx.commands: called with (bot, args, data), may be async; rejection becomes internal error', async () => {
+  const calls = [];
+  const ctx = { ...mkCtx(), commands: {
+    echo: async (bot, args, data) => { calls.push([bot, args, data]); return { ok: true, n: 1 }; },
+    bad: async () => { throw new Error('boom detail'); },
+  } };
+  const r = handleCtl('a', { cmd: 'echo', args: ['x'], data: { k: 1 } }, ctx);
+  assert.ok(r instanceof Promise);
+  assert.deepEqual(await r, { ok: true, n: 1 });
+  assert.deepEqual(calls, [['a', ['x'], { k: 1 }]]);
+  assert.deepEqual(handleCtl('a', { cmd: 'constructor', args: [], data: {} }, ctx), { ok: false, error: 'unknown command' });
+  const t = tmpCtl(['a']);
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: (bot, req) => handleCtl(bot, req, ctx) });
+  await srv.ready();
+  try {
+    const out = await new Promise(resolve => {
+      const c = net.connect(t.sock('a'));
+      let b = '';
+      c.on('connect', () => c.write(JSON.stringify({ cmd: 'bad' }) + '\n'));
+      c.on('data', d => { b += d; });
+      c.on('end', () => resolve(JSON.parse(b)));
+    });
+    assert.deepEqual(out, { ok: false, error: 'internal error' });
+  } finally { await srv.close(); }
+});
+
+test('a slow handler is not cut by the request-line deadline', async () => {
+  const t = tmpCtl(['a']);
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: () => new Promise(r => setTimeout(() => r({ ok: true, slow: true }), 600)), timeoutMs: 200 });
+  await srv.ready();
+  try {
+    const out = await new Promise((resolve, reject) => {
+      const c = net.connect(t.sock('a'));
+      let b = '';
+      c.on('connect', () => c.write('{"cmd":"x"}\n'));
+      c.on('data', d => { b += d; });
+      c.on('close', () => resolve(b));
+      c.on('error', reject);
+    });
+    assert.deepEqual(JSON.parse(out), { ok: true, slow: true });
+  } finally { await srv.close(); }
+});
+
+test('bytes after the request line do not re-run the handler', async () => {
+  const t = tmpCtl(['a']);
+  let calls = 0;
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: () => { calls++; return new Promise(r => setTimeout(() => r({ ok: true }), 400)); } });
+  await srv.ready();
+  try {
+    await new Promise(resolve => {
+      const c = net.connect(t.sock('a'));
+      c.on('connect', async () => {
+        c.write('{"cmd":"x"}\n');
+        for (let i = 0; i < 3; i++) { await new Promise(r => setTimeout(r, 30)); c.write('more\n{"cmd":"y"}\n'); }
+      });
+      c.on('data', () => {});
+      c.on('close', resolve);
+    });
+    assert.equal(calls, 1);
+  } finally { await srv.close(); }
+});
+
+test('a connection that never closes after its reply is destroyed', async () => {
+  const t = tmpCtl(['a']);
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: () => ({ ok: true }), timeoutMs: 200, maxConnections: 1 });
+  await srv.ready();
+  try {
+    const c = net.connect({ path: t.sock('a'), allowHalfOpen: true }); // we never close our side
+    c.on('error', () => {});
+    c.on('connect', () => c.write('{"cmd":"x"}\n'));
+    c.on('data', () => {});
+    let replied = 0;
+    c.on('end', () => { replied = Date.now(); });
+    await new Promise(r => setTimeout(r, 700));
+    assert.ok(replied > 0);
+    // the server destroyed its side after timeoutMs, so its single slot is free again
+    const fresh = await new Promise(resolve => {
+      const d = net.connect(t.sock('a'));
+      d.on('error', () => resolve(false));
+      d.on('connect', () => d.write('{"cmd":"x"}\n'));
+      d.on('data', () => { resolve(true); d.destroy(); });
+    });
+    c.destroy();
+    assert.equal(fresh, true);
+  } finally { await srv.close(); }
+});
+
+test('a failing command is logged once per call on one line: sync throw', async () => {
+  const lines = [];
+  const orig = console.error;
+  console.error = (...a) => lines.push(a.join(' '));
+  try {
+    const ctx = { ...mkCtx(), commands: {
+      sync: () => { throw new Error('disk\nFAKE LINE'); },
+    } };
+    assert.deepEqual(handleCtl('a', { cmd: 'sync', args: [], data: {} }, ctx), { ok: false, error: 'internal error' });
+  } finally { console.error = orig; }
+  assert.deepEqual(lines, ['ctl: a sync failed: disk FAKE LINE']);
+});

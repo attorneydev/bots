@@ -25,6 +25,14 @@ store.save(live);
 
 let port, srv, cfg;
 const subs = new Set();
+let override = false; // the feature only shadows /api/notifications inside its own test
+const features = [
+  { name: 'f1', route: async ctx => {
+    if (override && ctx.seg[0] === 'notifications') { ctx.send(200, { feature: true, method: ctx.method, body: ctx.body }); return true; }
+    if (ctx.seg[0] === 'boom') ctx.fail(418, 'teapot');
+  }, health: () => ({ f1: 1 }) },
+  { name: 'f2', health: () => { throw new Error('nope'); } },
+];
 const calls = [];
 let pausedFlag = false;
 const engine = {
@@ -32,6 +40,7 @@ const engine = {
   pausedAll: () => pausedFlag,
   bots: () => [{ name: 'news' }],
   errors: () => [],
+  notices: () => [],
   bot: n => (n === 'news' ? { bot: { name: 'news' }, schedules: [], runs: [] } : null),
   runView: (b, id) => { const r = store.get(b, id); if (!r) return null; const { unit, ...v } = r; return v; },
   events: () => [{ type: 'text', text: 'hi' }],
@@ -55,7 +64,7 @@ const engine = {
 
 before(async () => {
   cfg = { hosts: ['127.0.0.1:8787'], tsUser: null, tz: 'UTC', serverDir: tmp };
-  srv = createHttpServer({ engine, cfg, publicDir: pub, store });
+  srv = createHttpServer({ engine, cfg, publicDir: pub, store, features });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   port = srv.address().port;
 });
@@ -268,4 +277,48 @@ test('GET /health: host only, 503 when not ok, no api gates', async () => {
   try { assert.equal((await get('GET', GOOD))[0], 500); } finally { console.error = origErr; }
   assert.equal(await g2('/api/state'), 403);
   s2.closeAllConnections(); s2.close();
+});
+
+test('feature route wins over built-ins, falsy falls through, fail() maps to status', async () => {
+  override = true;
+  assert.equal((await req('GET', '/api/notifications')).json().feature, true);
+  const st = (await req('GET', '/api/state')).json(); // f1 returned undefined: built-in answers
+  assert.deepEqual(st.notices, []);
+  const p = await post('/api/notifications', { a: 1 });
+  assert.deepEqual(p.json(), { feature: true, method: 'POST', body: { a: 1 } });
+  override = false;
+  const r = await req('GET', '/api/boom');
+  assert.equal(r.status, 418);
+  assert.equal(r.json().error, 'teapot');
+});
+
+test('gate still runs before features', async () => {
+  override = true;
+  assert.equal((await req('GET', '/api/notifications', { host: 'evil.com' })).status, 421);
+  assert.equal((await req('POST', '/api/notifications', GOOD, '{}')).status, 415);
+  assert.equal((await post('/api/notifications', '{}', { ...POST, origin: 'http://evil.com' })).status, 403);
+  // tsUser identity is checked before a feature sees the request
+  const s2 = createHttpServer({ engine, cfg: { ...cfg, tsUser: 'me@x' }, publicDir: pub, store, features });
+  await new Promise(r => s2.listen(0, '127.0.0.1', r));
+  const code = await new Promise(res => http.get({ port: s2.address().port, host: '127.0.0.1', path: '/api/notifications', headers: GOOD }, x => { x.resume(); res(x.statusCode); }));
+  s2.closeAllConnections?.(); s2.close();
+  assert.equal(code, 403);
+  override = false;
+});
+
+test('/health merges feature health and skips a throwing one', async () => {
+  engine.health = () => ({ ok: true });
+  features.push({ name: 'f3', health: () => ({ ok: false }) }); // engine keys win
+  const r = await req('GET', '/health');
+  features.pop();
+  assert.equal(r.status, 200);
+  assert.equal(r.json().ok, true);
+  assert.equal(r.json().f1, 1);
+  assert.equal(r.json().f2, undefined);
+});
+
+test('.css is served as text/css', async () => {
+  fs.writeFileSync(path.join(pub, 'a.css'), 'x{}');
+  const r = await new Promise(res => http.get({ port, host: '127.0.0.1', path: '/a.css', headers: GOOD }, x => { x.resume(); res(x); }));
+  assert.equal(r.headers['content-type'], 'text/css; charset=utf-8');
 });

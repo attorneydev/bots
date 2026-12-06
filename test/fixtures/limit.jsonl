@@ -1,0 +1,4 @@
+# synthetic fixture: no real capture of a usage-limit stream exists yet
+{"type": "system", "subtype": "init", "session_id": "e78f6d95-c982-4096-8c21-09b9ca36b363", "model": "claude-opus-4-5"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Claude usage limit reached. Your limit will reset at 3pm."}]}, "session_id": "e78f6d95-c982-4096-8c21-09b9ca36b363", "error": "rate_limit", "is_api_error_message": true, "api_error_status": 429}
+{"type": "result", "subtype": "success", "is_error": true, "num_turns": 1, "total_cost_usd": 0, "api_error_status": 429, "result": "Claude usage limit reached. Your limit will reset at 3pm.", "session_id": "e78f6d95-c982-4096-8c21-09b9ca36b363"}

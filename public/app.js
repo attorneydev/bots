@@ -1,27 +1,17 @@
 import { renderMarkdown } from './md.js';
+import { $, el, api, enc, when, hooks, nav } from './core.js';
 
-const $ = id => document.getElementById(id);
-const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const when = iso => iso ? new Date(iso).toLocaleString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
-const enc = encodeURIComponent;
-const STATUS = { queued: 'sırada', running: 'çalışıyor…', done: 'bitti', error: 'hata', stopped: 'durduruldu', interrupted: 'yarıda kaldı', gone: 'oturum yok' };
+const STATUS = { queued: 'sırada', running: 'çalışıyor…', done: 'bitti', error: 'hata', stopped: 'durduruldu', interrupted: 'yarıda kaldı', gone: 'oturum yok', limited: 'limit doldu' };
 const REASON = { unknown_bot: 'Bot bulunamadı', paused: 'Duraklatıldı', queue_full: 'Kuyruk dolu', breaker: 'Bot geçici olarak durduruldu (saatlik çalışma sınırı doldu)', bad_reply: 'Yanıtlanan mesaj geçersiz' };
 
-// POST (any body incl. {}) when `body` is given, else GET.
-async function api(path, body) {
-  const r = await fetch('/api' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || 'HTTP ' + r.status);
-  return data;
-}
-
+let lastSig = null; // renderChat skips a rebuild when nothing changed (keeps hook-added inputs and focus)
 let state = null, cur = null, replyTo = null, es = null, chatTimer = null;
 
 // ---- Botlar list
 function dotClass(b) {
   if (b.status === 'running' || b.status === 'queued') return 'run';
   if (b.status === 'paused') return '';
-  return b.lastRun && (b.lastRun.status === 'error' || b.lastRun.status === 'gone') ? 'error' : 'ok';
+  return b.lastRun && (b.lastRun.status === 'error' || b.lastRun.status === 'limited' || b.lastRun.status === 'gone') ? 'error' : 'ok';
 }
 
 async function loadList() {
@@ -33,6 +23,7 @@ function renderList() {
   const list = $('list'); list.replaceChildren();
   $('all').textContent = state.paused ? 'Hepsini başlat' : 'Hepsini durdur';
   for (const e of state.errors || []) list.append(el('div', 'banner', e.name + ': ' + e.error));
+  for (const n of state.notices || []) list.append(el('div', 'banner', n));
   if (!state.bots.length) list.append(el('div', 'empty', 'Henüz bot yok'));
   for (const b of state.bots) {
     const c = el('div', 'card'), body = el('div', 'body');
@@ -66,7 +57,7 @@ function stream(run, box) {
   es = new EventSource(`/api/runs/${enc(run.bot)}/${enc(run.id)}/events`);
   es.onmessage = m => { try { addEvent(box, JSON.parse(m.data)); } catch { /* ignore bad frame */ } };
   es.addEventListener('end', () => { closeStream(); loadChat(); });
-  es.onerror = () => { closeStream(); setTimeout(() => cur && loadChat(), 3000); };
+  es.onerror = () => { closeStream(); lastSig = null; setTimeout(() => cur && loadChat(), 3000); };
 }
 
 // ---- chat
@@ -95,8 +86,11 @@ async function loadChat() {
 
 function renderChat(d) {
   $('ctitle').textContent = d.bot.name;
-  $('pause').checked = d.bot.status === 'paused';
+  $('pause').checked = d.bot.status === 'paused'; // always: resets the switch after a failed toggle
   $('pause').disabled = !!state?.paused; // global pause-all: lift it with the main button
+  const sig = JSON.stringify([d.bot.name, d.runs.map(r => [r.id, r.status])]);
+  if (sig === lastSig) return;
+  lastSig = sig;
   const box = $('msgs'), atEnd = innerHeight + scrollY >= document.body.scrollHeight - 80;
   box.replaceChildren();
   const runs = [...d.runs].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
@@ -112,6 +106,7 @@ function renderChat(d) {
       if (run.resultText) { const t = el('div'); t.innerHTML = renderMarkdown(run.resultText); b.append(t); }
       if (run.error) b.append(el('div', 'line err', run.error));
       b.append(meta(run));
+      for (const fn of hooks.botMessage) { try { fn(run, b); } catch (e) { console.error(e); } }
     }
     box.append(b);
   }
@@ -122,12 +117,15 @@ function renderChat(d) {
 }
 
 function openChat(name) {
-  cur = name; replyTo = null; showChip();
+  for (const s of document.querySelectorAll('.sheet.open')) if (s.id !== 'chat') s.classList.remove('open');
+  if (name === cur && $('chat').classList.contains('open')) { loadChat(); return; } // keep a half-typed message
+  cur = name; replyTo = null; lastSig = null; showChip(); $('ctitle').textContent = name;
   $('text').value = ''; $('newses').checked = false; $('cerr').textContent = '';
   $('msgs').replaceChildren(); $('chat').classList.add('open'); scrollTo(0, 0);
   loadChat();
   clearInterval(chatTimer); chatTimer = setInterval(() => { if (cur && !es && !document.hidden) loadChat(); }, 10000);
 }
+nav.openChat = openChat;
 $('back').onclick = () => { cur = null; closeStream(); clearInterval(chatTimer); $('chat').classList.remove('open'); loadList(); };
 
 $('send').onclick = async () => {
@@ -162,5 +160,18 @@ async function openRun(run) {
 }
 $('rback').onclick = () => $('run').classList.remove('open');
 
+// #bot=<name> opens that bot's chat (links from push notifications)
+function openFromHash() {
+  const m = /^#bot=(.+)$/.exec(location.hash);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search); // a repeated tap must fire again
+  let name;
+  try { name = decodeURIComponent(m[1]); } catch { return; } // bad escape
+  openChat(name);
+}
+addEventListener('hashchange', openFromHash);
+
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 loadList();
+// after every feature script has registered its hooks (builder.js): a cold #bot=... load must see them
+addEventListener('DOMContentLoaded', openFromHash);

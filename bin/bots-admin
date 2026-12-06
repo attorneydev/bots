@@ -51,6 +51,23 @@ try {
     case 'init':
       A.initSteps(cfg).forEach(s => sudo(s));
       local(`copy _common.md to ${cfg.home}`, () => A.initLocal(cfg, tpl));
+      {
+        // built-in bot: the user is created once, but its files are rewritten from the templates on every init
+        const dir = path.join(cfg.home, 'builder');
+        const hasUser = A.userExists('builder', process.env.BOTS_USERDB || '/etc/passwd');
+        // no user: full creation; user present: re-run the idempotent `install -d` steps (completes a half-finished creation)
+        A.createSteps(cfg, 'builder').filter(s => !hasUser || s[0] !== 'useradd').forEach(s => sudo(s));
+        const trashed = path.join(cfg.home, '_trash', 'builder');
+        if (fs.existsSync(trashed) && !fs.existsSync(dir)) {
+          // a trashed copy next to a live one would let the auto purge delete the user under the live bot
+          local(`restore ${trashed}`, () => { A.restoreLocal(cfg, 'builder'); fs.rmSync(path.join(dir, '.trashed-at'), { force: true }); });
+        }
+        local(`write ${dir}/bot.json and CLAUDE.md from templates`, () => {
+          fs.mkdirSync(dir, { recursive: true });
+          for (const f of ['bot.json', 'CLAUDE.md']) fs.copyFileSync(path.join(tpl, 'builder', f), path.join(dir, f));
+        });
+        hup();
+      }
       break;
     case 'install': {
       const stamp = `${new Date().toISOString().replace(/\D/g, '').slice(0, 17)}-${randomBytes(2).toString('hex')}`;

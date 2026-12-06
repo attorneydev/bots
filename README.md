@@ -19,7 +19,8 @@ Using Claude this way is subject to Anthropic's usage policy for automated use; 
 ## Install
 
 ```
-bin/bots-admin init                     # users, directories, shared _common.md (run once)
+bin/bots-admin init                     # users, directories, shared _common.md, builder bot (safe to re-run)
+                                        # note: _common.md is copied only when missing; on an existing install edit <BOTS_HOME>/_common.md by hand (see templates/_common.md: `bots night`, `bots secret-run`)
 bin/bots-admin install                  # copy guard, wrapper and bin helpers to /opt/bots/current
 bin/bots-admin create mybot --description "what it does" --preset research
 bin/bots-admin list
@@ -30,7 +31,7 @@ Other commands: `claude-update`, `trash`, `restore`, `purge`; add `--dry-run` to
 Run it as a service: `deploy/myserver/44-bots.sh` (as root) writes `/etc/default/bots` and `bots.service`
 (`User=` the server user, `WorkingDirectory=/srv/apps/bots`, `Restart=always`). Config names and defaults are in
 `deploy/bots.env.example` (`PORT`, `BOTS_TZ`, `BOTS_MAX_PARALLEL`, `BOTS_HOME`, `BOTS_DATA`, `BOTS_SECRETS`, `BOTS_OPT`,
-`BOTS_HOSTS`, `BOTS_TS_USER`, `BOTS_SUDO`). `PORT` and `BOTS_TZ` have real effect only via the environment file; keep
+`BOTS_HOSTS`, `BOTS_TS_USER`, `BOTS_LIMIT_HOLD_MIN`, `BOTS_SUDO`). `PORT` and `BOTS_TZ` have real effect only via the environment file; keep
 secrets out of it.
 
 ## Bot format
@@ -41,7 +42,7 @@ bot's instructions. Fields:
 | field | default | notes |
 |---|---|---|
 | `description` | required | 1-200 chars |
-| `preset` | `research` | `research` or `ops` |
+| `preset` | `research` | `research` or `ops`; `draft` is valid but meant for `builder` only |
 | `model` | `sonnet` | model alias or id |
 | `fallbackModel` | none | comma-separated list |
 | `effort` | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
@@ -49,10 +50,116 @@ bot's instructions. Fields:
 | `priority` | false | boolean |
 | `maxRunsPerHour` | 6 | 1-60 |
 | `schedule` | `[]` | up to 20 entries (see `lib/schedule.js`) |
+| `commands` | `[]` | up to 20 ids of `secret-run` commands the bot may call (see Secrets) |
 
 Presets: **research** reads and searches (Read/Grep/WebSearch-style tools) and can use the `bots` helper (schedules,
 notifications); it gets Bash limited to the `bots` helper and cannot edit dotfiles. **ops** adds Bash, still filtered by the guard hook.
 Edit `bot.json`, then `systemctl kill -s HUP --kill-whom=main bots.service` to reload.
+
+## Web app features
+
+### Push notifications
+
+The server sends Web Push to subscribed devices (`GET /api/push/key`, `POST /api/push/subscribe`, `/unsubscribe`,
+`/test`; at most 20 subscriptions). A push goes out for every bot notification (`bots notify`, and the platform's own: usage-limit hold, night job end,
+failed auto purge, interrupted run), when a run ends in `error`, and when a scheduled or webhook run ends `done` (also when it was resumed after a usage-limit hold or a reboot; the original trigger counts); plain chat runs
+that finish normally do not push. The endpoint must be `https:` on a known
+push service (Apple, FCM, Mozilla, Windows), otherwise 400. In the app: menu, "Bildirimler", "Bildirimleri aç". On
+iPhone the app must first be added to the Home Screen. Network errors, 5xx, 408 and 429 are retried every 60 s and dropped after 24 h; any other 4xx drops the message at once; a
+subscription the push service reports gone (404/410) is removed. `/health` carries `pushOk` (false when the latest
+attempt to every subscription failed); alert BotsPushFailing fires after 30 minutes.
+
+### Live monitor
+
+`GET /api/monitor` is a server-sent-events stream with one frame every 3 s:
+`{ cpu, mem, disk, rxBps, txBps, tempC }` (percent, bytes per second, degrees C; `tempC` is null when unreadable). The
+sampling timer runs only while a client is connected. The app shows a chip in the bottom-right corner
+(`CPU 12% · RAM 41% · 54°C`); tap it for disk and network. The stream is open only while the page is visible.
+
+### Secrets (vault) and `secret-run`
+
+Menu, "Sırlar": write or replace a secret per scope, either shared (`_shared`) or one bot's own. Names match
+`^[a-z][a-z0-9-]{0,30}[a-z0-9]$`; a value is 1-8192 bytes, no NUL. Values are stored as `<BOTS_SECRETS>/<scope>/<name>`
+(file 600, dir 700) and are never returned by the API, logged or shown again: the list has names and update times only.
+The shared `claude-token` can be replaced but not deleted.
+
+Bots never read secret files. A bot calls a command the operator pre-defined, and the server runs it with the secrets
+injected: `bots secret-run <id> [--name value ...]`. Commands live in `<BOTS_HOME>/_commands.json` (owner-only, read on each
+call; a missing file means no commands) and the bot's `bot.json` must list the id in `commands`. Example, one command
+that calls a report script with two secrets and one validated argument:
+
+```json
+{
+  "daily-report": {
+    "argv": ["/opt/tools/report", "--period", "{period}"],
+    "secrets": { "API_KEY": "shared:report-api-key", "DB_PASSWORD": "bot:report-db" },
+    "args": { "period": { "enum": ["day", "week"] } },
+    "timeoutSec": 60
+  }
+}
+```
+
+and in the bot's `bot.json`:
+
+```json
+"commands": ["daily-report"]
+```
+
+Then the bot runs `bots secret-run daily-report --period week`. Rules: `argv[0]` is an absolute path and contains no placeholder; each `{x}` in
+`argv` needs an `args.x` rule, either `{ "enum": [...] }` or `{ "pattern": "<regex>" }` (a pattern must match the whole
+value; it is anchored for you); env names match
+`^[A-Z][A-Z0-9_]{0,63}$`; `timeoutSec` is 1-120 (default 60); `shared:<name>` is read from `_shared`, `bot:<name>` from
+the calling bot's own scope. An invalid entry disables only that id. Args are strings of at most 200 characters without control characters; an
+unknown, missing or extra arg, a secret that does not exist, or an id the bot does not list is refused before anything
+runs. The command runs in its own transient unit (dynamic user, no home, same network restrictions as bot runs), without a
+shell, with the secrets passed as systemd credentials. systemd's variable expansion is off, so `$VAR` in an argument
+reaches the program literally. stdout and stderr are cut to 64 KB each and any secret value of 8
+or more characters in them is replaced with `[redacted]`. Limits: 30 calls per bot per hour; one `secret-run` per bot at a time and 4 on the machine (otherwise the reply is `busy`, which does not count against the hourly limit).
+
+### Creating and removing bots in the app
+
+`POST /api/bots` creates a bot without the shell; in the app the builder's draft card calls it (see below). Body: name,
+description, preset (`research` or `ops`), optional model, effort, timeoutMin and schedule, and the instructions (up to
+20000 characters; they become `CLAUDE.md`). The name is validated like `bots-admin create`; `builder`, existing names,
+trashed bots and existing Linux users are refused with 409 and nothing is changed. `priority`, `commands`,
+`fallbackModel` and `maxRunsPerHour` cannot be set this way; edit `bot.json` for those. A create whose step fails is
+rolled back. If the server is restarted in the middle of a create, the name stays blocked (the Linux user and data folder
+exist, there is no definition). Recover by hand:
+`sudo rm -rf --one-file-system <BOTS_DATA>/<name>` (default `/srv/apps/bots-data/<name>`), then
+`bin/bots-admin purge <name> --yes`.
+
+**New bot builder.** `bots-admin init` creates a special bot called `builder` (preset `draft`: an empty tool allow list, so it can use no tools that need permission; `draft` is
+for the builder only). `init` is safe to re-run: it rewrites the builder's `bot.json` and `CLAUDE.md` from
+`templates/builder/` every time (change the templates, not the copies), completes a half-made builder, and restores a
+builder that is in the trash instead of creating a second one. An existing install runs `init` once to get it. `deploy/ship.sh` does not run `bots-admin init`, so a change to `templates/builder/` reaches production only when `init` is run by hand. Menu,
+"Yeni bot", opens its chat: it asks for the name, the purpose and the details, then replies with a summary and a draft.
+The app turns the draft into a card where you can edit name, description, preset, model, effort, timeout and
+instructions, and "Botu oluştur" creates the bot. The builder never creates anything itself and explains `ops` before
+suggesting it.
+
+**Trash.** Menu, "Botları yönet": "Çöpe at" moves a bot to the trash (its user and definition are kept aside, `builder`
+cannot be trashed). The trash list shows when each bot will be purged: 7 days after trashing; a trashed bot whose marker
+is missing or unreadable gets a new one and its 7 days count from that moment. "Geri yükle" brings it back; "Kalıcı sil"
+(type the name to confirm) purges it now, as does the hourly automatic purge once the 7 days have passed; the automatic
+purge skips a name that exists both live and in the trash (one notification). A purge deletes the bot's data and vault dir
+and its Linux user; if files owned by that user remain elsewhere, the user is kept and the API reply lists the paths. A
+failed automatic purge sends a notification. Trashing also stops the bot's running night job and drops its waiting runs; a purge deletes its night queue file. These actions run one at a time.
+
+### Night queue
+
+An `ops` bot can queue a heavy shell command for the night: `bots night COMMAND...` (1-2000 characters) and
+`bots night list`. At most 5 jobs per bot are pending. Jobs start between 01:00 and 06:00 in `BOTS_TZ`, one at a time
+on the whole machine, as the bot's own user in its own sandbox with `Nice=15`, `CPUWeight=20` and a 4 hour limit. `$VAR` and `$$` in the command reach the shell unchanged (systemd expansion is off). The
+output goes to `night/<id>.log` in the bot's data dir, and a notification arrives when the job ends. After a server
+restart a job whose unit is gone is marked finished with no exit code and notified. A paused bot's pending jobs (and all jobs while everything is paused) are skipped and stay pending until it is resumed. Night jobs cannot be cancelled yet.
+
+### Usage limit
+
+When Claude reports a usage or rate limit, the run is marked `limited` and all bots, priority ones too, stop starting new
+runs for `BOTS_LIMIT_HOLD_MIN` minutes (default 30). One notification per hold ("Usage limit reached; bots wait until
+HH:MM"), shown as a banner in the app and as `limitedUntil` in `/health`. The hold survives a restart. When it ends,
+queued runs start and the limited run is retried once, resuming its session; a run chain gets at most one usage-limit retry and at most one
+"gone" retry (a lost session; both can happen in the same chain), and a retry that hits the limit again is not retried.
 
 ## Security model
 
@@ -66,6 +173,7 @@ Guardrails, not a sandbox: a determined bot with Bash may find ways around them.
 - settings the bot writes itself (`.claude/settings*.json`) cannot loosen permissions
 - no public surface yet: the server listens on 127.0.0.1 and checks the Host header (optionally the Tailscale user).
   Webhooks come later.
+- secrets live in a vault the bots cannot read; they only reach a command through `secret-run` (see above)
 
 ## Operations
 
@@ -77,15 +185,20 @@ Rollback: `deploy/ship.sh` does it itself when the health check fails (reset to 
 `ROLLED BACK to <sha>`). Manual: `git -C /srv/apps/bots reset --hard <sha>`, `bin/bots-admin install`, restart.
 
 `GET /health` (503 when not ok): `ok`, `uptimeSec`, `running` (active runs), `lastTick` (scheduler), `authOk`
-(Claude token valid).
+(Claude token valid), `pushOk` (push delivery healthy), `limitedUntil` (usage-limit hold end or null).
 
 Monitoring (`deploy/myserver/45-bots-ops.sh` installs the timers): `deploy/bots-metrics.sh` writes
-`bots_up`, `bots_auth_ok`, `bots_running`, `bots_backup_last_success_timestamp_seconds`; alert rules are in
-`deploy/monitoring/bots-alerts.json` (BotsDown, BotAuthExpired, BotsBackupStale).
+`bots_up`, `bots_auth_ok`, `bots_running`, `bots_push_ok`, `bots_backup_last_success_timestamp_seconds` and the
+offsite, verify and offsite-verify timestamps; alert rules are in `deploy/monitoring/bots-alerts.json` (BotsDown,
+BotAuthExpired, BotsBackupStale, BotsOffsiteStale, BotsVerifyStale, BotsOffsiteVerifyStale, BotsPushFailing). The two offsite rules arm only after the first successful run of their
+timer: after the first `ship.sh` with this version, start `bots-offsite-verify.service` once and check that
+`bots_offsite_verify_last_success_timestamp_seconds` in `bots.prom` is non-zero.
 
 Backup: `deploy/backup.sh` (daily, to `/srv/backup/bots/daily/<date>.tar.gz`) holds `bots-home` (definitions,
 `_common.md`), each bot's `memory` dir, and `_server/schedules` + `paused.json`. Never the secrets, `claude/` or
-`chrome/` dirs. `deploy/verify-backup.sh` checks an archive.
+`chrome/` dirs. `deploy/verify-backup.sh` checks an archive: without arguments it checks the newest local one and writes
+`verify.ok`; `--offsite` decrypts the newest offsite archive and writes `offsite-verify.ok`; with an archive path it
+writes no marker.
 
 Restore:
 
@@ -99,7 +212,11 @@ Restore:
 
 (Adjust paths if `BOTS_HOME`/`BOTS_DATA` differ.)
 
+The backup does not hold the vault values, the push state (`_server/push/`: VAPID key and subscriptions), the night queue
+or the usage-limit hold. After a restore, re-enter the vault secrets in the app (until then every `secret-run` answers
+`secret missing`) and turn notifications on again on every device. `_commands.json` and the trash are in the backup.
+
 ## Tests
 
 `node --test 'test/*.test.js'`. The live end-to-end test uses real Claude: `BOTS_LIVE=1 test/live.sh` (dev server on a
-separate port; refuses if a server is already running) or `BOTS_LIVE=1 SERVICE=1 test/live.sh` against `bots.service`.
+separate port; refuses if a server is already running) or `BOTS_LIVE=1 SERVICE=1 test/live.sh` against `bots.service` (set `BOTS_TS_USER` when the service requires a Tailscale login).

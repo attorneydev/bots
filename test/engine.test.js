@@ -18,7 +18,7 @@ const DEAD = new Set(); // shared by all engines of a test, so adopting engines 
 const ALL = [];
 afterEach(async () => { for (const e of ALL.splice(0)) { e.engine.close(); for (const s of e.started) DEAD.add(s.unit); } await wait(80); });
 
-function mk({ env = {}, bots = { alpha: {}, beta: {} }, tmp, now } = {}) {
+function mk({ env = {}, bots = { alpha: {}, beta: {} }, tmp, now, onError } = {}) {
   tmp ??= fs.mkdtempSync(path.join(os.tmpdir(), 'engine-'));
   const home = path.join(tmp, 'home');
   for (const [n, extra] of Object.entries(bots)) {
@@ -44,7 +44,7 @@ function mk({ env = {}, bots = { alpha: {}, beta: {} }, tmp, now } = {}) {
     }
     return { code: 0, stdout: '', stderr: '' };
   };
-  const engine = createEngine({ cfg, exec, now, runnerOpts: { pollMs: 5, checkMs: 10, stopGraceMs: 20 } });
+  const engine = createEngine({ cfg, exec, now, ...(onError && { onError }), runnerOpts: { pollMs: 5, checkMs: 10, stopGraceMs: 20 } });
   engine.reload();
   const finish = async (i, text = RESULT) => {
     const s = started[i];
@@ -290,6 +290,53 @@ test('notify never throws and notifications are listed newest first', () => {
   assert.doesNotThrow(() => t.engine.notify('alpha', 'lost'));
 });
 
+test('engine.on fires for notify and finish, unsubscribes, and sync/async listener failures go to onError', async () => {
+  const errs = [];
+  const t = mk({ onError: e => errs.push(e.message) });
+  const seen = [];
+  const off = t.engine.on('notify', n => seen.push(['notify', n.bot, n.text]));
+  t.engine.on('notify', () => { throw new Error('boom'); });
+  t.engine.on('notify', async () => { throw new Error('async boom'); });
+  t.engine.notify('alpha', 'one');
+  await wait(20);
+  assert.deepEqual(seen, [['notify', 'alpha', 'one']]);
+  assert.deepEqual(errs, ['boom', 'async boom']);
+  off();
+  t.engine.notify('alpha', 'two');
+  assert.equal(seen.length, 1);
+  assert.deepEqual(t.engine.notices(), []);
+  assert.equal(t.engine.botDef('alpha').name, 'alpha');
+  assert.equal(t.engine.botDef('nope'), null);
+  const fin = [];
+  t.engine.on('finish', () => { throw new Error('finish boom'); }); // must not keep the slot busy
+  t.engine.on('finish', r => fin.push(r));
+  const a = t.engine.submit('alpha', { trigger: 'chat', prompt: 'hi' });
+  await until(() => t.started.length === 1);
+  await t.finish(0);
+  await until(() => fin.length === 1);
+  assert.equal(fin[0].id, a.run.id);
+  assert.equal(fin[0].status, 'done');
+  assert.ok(!('unit' in fin[0]));
+  assert.ok(errs.includes('finish boom'));
+  assert.notEqual(t.engine.bots().find(x => x.name === 'alpha').status, 'running'); // slot freed
+  await t.idleDone();
+});
+
+test('a run finalized during recovery emits finish', async () => {
+  const t = mk();
+  const a = t.engine.submit('alpha', { trigger: 'chat', prompt: 'hi' });
+  await until(() => t.started.length === 1);
+  const stream = t.started[0].stream;
+  t.engine.close(); // the old process goes away; the unit ends while "down"
+  fs.appendFileSync(stream, RESULT);
+  t.dead.add(t.started[0].unit);
+  const t2 = mk({ tmp: t.tmp });
+  const fin = [];
+  t2.engine.on('finish', r => fin.push(r));
+  await t2.engine.recover();
+  assert.deepEqual(fin.map(r => [r.id, r.status]), [[a.run.id, 'done']]);
+});
+
 test('reload tolerates a missing home dir', () => {
   const t = mk();
   fs.rmSync(path.join(t.tmp, 'home'), { recursive: true });
@@ -515,4 +562,138 @@ test('health reports running, queued and a fresh tick', async () => {
   at = new Date('2026-12-06T10:05:00Z');
   assert.equal(t.engine.health().ok, false);
   await until(() => t.started.length === 1);
+});
+
+const LIMIT = fs.readFileSync(new URL('./fixtures/limit.jsonl', import.meta.url), 'utf8');
+
+test('usage limit: status, one notice with a bot, hold, resume retry after the hold, no second retry', async () => {
+  let at = new Date('2026-12-06T10:00:00Z');
+  const t = mk({ env: { BOTS_LIMIT_HOLD_MIN: '30' }, now: () => at });
+  const a = t.engine.submit('alpha', { prompt: 'x' });
+  const b = t.engine.submit('beta', { prompt: 'y' });
+  await until(() => t.started.length === 2);
+  await t.finish(0, LIMIT);
+  await until(() => t.status('alpha', a.run.id) === 'limited');
+  at = new Date('2026-12-06T10:10:00Z');
+  await t.finish(1, LIMIT); // a second limited run inside the hold: no second notice, hold not moved
+  await until(() => t.status('beta', b.run.id) === 'limited');
+  assert.equal(t.engine.health().limitedUntil, '2026-12-06T10:30:00.000Z');
+  assert.deepEqual(t.engine.notices(), ["Kullanım limiti doldu; botlar 10:30'de devam edecek."]);
+  const notes = t.engine.notifications();
+  assert.deepEqual(notes.map((n) => [n.bot, n.text]), [['alpha', 'Usage limit reached; bots wait until 10:30.']]);
+  const retryId = t.engine.runView('alpha', a.run.id).retriedBy;
+  await wait(60);
+  assert.equal(t.started.length, 2);
+  assert.equal(t.status('alpha', retryId), 'queued');
+  // hold over (restart after the hold): the queued retry starts
+  at = new Date('2026-12-06T10:31:00Z');
+  const t2 = mk({ tmp: t.tmp, now: () => at });
+  await t2.engine.start();
+  await until(() => t2.started.length >= 1);
+  assert.equal(t2.engine.health().limitedUntil, null);
+  const r = t2.engine.runView('alpha', retryId);
+  assert.equal(r.trigger, 'resume');
+  assert.equal(r.prompt, 'You were stopped by a usage limit. Continue the task.');
+  assert.equal(r.parentId, a.run.id);
+  const s = t2.started.find((x) => x.args.includes('--resume') && x.args.includes(t2.engine.runView('alpha', a.run.id).sessionId));
+  assert.ok(s);
+  await t2.finish(t2.started.indexOf(s), LIMIT);
+  await until(() => t2.status('alpha', retryId) === 'limited');
+  assert.equal(t2.engine.runView('alpha', retryId).retriedBy, undefined);
+});
+
+test('usage limit: no retry for a bot paused before the finish', async () => {
+  const t = mk({ now: () => new Date('2026-12-06T10:00:00Z') });
+  const run = t.engine.submit('alpha', { prompt: 'x' });
+  await until(() => t.started.length === 1);
+  t.engine.pause('alpha');
+  await t.finish(0, LIMIT);
+  await until(() => t.status('alpha', run.run.id) === 'limited');
+  assert.equal(t.engine.runView('alpha', run.run.id).retriedBy, undefined);
+});
+
+test('usage limit: hold from limit.json ends by its own timer after a restart (real clock)', async () => {
+  const t = mk();
+  fs.mkdirSync(t.cfg.serverDir, { recursive: true });
+  fs.writeFileSync(path.join(t.cfg.serverDir, 'limit.json'), JSON.stringify({ until: new Date(Date.now() + 300).toISOString() }));
+  const h = mk({ tmp: t.tmp });
+  assert.ok(h.engine.health().limitedUntil);
+  await h.engine.start();
+  const a = h.engine.submit('alpha', { prompt: 'x' });
+  await wait(150);
+  assert.equal(h.started.length, 0);
+  await until(() => h.started.length === 1, 1500);
+  assert.equal(h.status('alpha', a.run.id), 'running');
+});
+
+test('usage limit: garbage or far-future limit.json is bounded', () => {
+  const t = mk({ env: { BOTS_LIMIT_HOLD_MIN: '30' }, now: () => new Date('2026-12-06T10:00:00Z') });
+  const f = path.join(t.cfg.serverDir, 'limit.json');
+  fs.writeFileSync(f, 'null');
+  assert.equal(mk({ tmp: t.tmp, now: () => new Date('2026-12-06T10:00:00Z') }).engine.health().limitedUntil, null);
+  fs.writeFileSync(f, JSON.stringify({ until: '2099-01-01T00:00:00Z' }));
+  assert.equal(mk({ tmp: t.tmp, now: () => new Date('2026-12-06T10:00:00Z') }).engine.health().limitedUntil, '2026-12-06T10:30:00.000Z');
+});
+
+test('usage limit: a failing record save still frees the slot, notifies and holds', async () => {
+  const errs = [];
+  const t = mk({ env: { BOTS_MAX_PARALLEL: '1' }, onError: (e) => errs.push(e), now: () => new Date('2026-12-06T10:00:00Z') });
+  const a = t.engine.submit('alpha', { prompt: 'x' });
+  await until(() => t.started.length === 1);
+  fs.mkdirSync(path.join(t.cfg.serverDir, 'limit.json.tmp')); // the hold file cannot be written
+  const seen = [];
+  t.engine.subscribe('alpha', a.run.id, (ev) => seen.push(ev.type));
+  await t.finish(0, LIMIT);
+  await until(() => seen.includes('end'));
+  assert.ok(errs.length >= 1);
+  assert.ok(t.engine.health().limitedUntil);
+  assert.equal(t.engine.notifications().length, 1);
+  assert.equal(t.engine.bots().find((x) => x.name === 'alpha').status !== 'running', true);
+});
+
+test('usage limit: a retry chain through a gone retry is bounded', async () => {
+  let at = new Date('2026-12-06T10:00:00Z');
+  const t = mk({ now: () => at });
+  const r0 = t.engine.submit('alpha', { prompt: 'x' });
+  await until(() => t.started.length === 1);
+  await t.finish(0, LIMIT);
+  await until(() => t.engine.runView('alpha', r0.run.id).retriedBy);
+  const r1 = t.engine.runView('alpha', r0.run.id).retriedBy;
+  at = new Date('2026-12-06T10:31:00Z');
+  const t2 = mk({ tmp: t.tmp, now: () => at });
+  await t2.engine.start();
+  await until(() => t2.started.length === 1);
+  await t2.finish(0, GONE); // the retry's session is gone: retryGone makes a fresh run
+  await until(() => t2.engine.runView('alpha', r1).retriedBy && t2.started.length === 2);
+  const r2 = t2.engine.runView('alpha', r1).retriedBy;
+  assert.equal(t2.engine.runView('alpha', r2).limitRetry, true);
+  await t2.finish(1, LIMIT);
+  await until(() => t2.status('alpha', r2) === 'limited');
+  await wait(40);
+  assert.equal(t2.engine.runView('alpha', r2).retriedBy, undefined);
+  assert.equal(t2.started.length, 2);
+});
+
+test('usage limit: hold written by a real limited run survives a restart', async () => {
+  let at = new Date('2026-12-06T10:00:00Z');
+  const t = mk({ now: () => at });
+  const a = t.engine.submit('alpha', { prompt: 'x' });
+  await until(() => t.started.length === 1);
+  await t.finish(0, LIMIT);
+  await until(() => t.status('alpha', a.run.id) === 'limited');
+  const until1 = t.engine.health().limitedUntil;
+  assert.ok(until1);
+  at = new Date('2026-12-06T10:10:00Z');
+  const t2 = mk({ tmp: t.tmp, now: () => at });
+  assert.equal(t2.engine.health().limitedUntil, until1);
+  await t2.engine.start();
+  t2.engine.submit('beta', { prompt: 'y' });
+  await wait(80);
+  assert.equal(t2.started.length, 0);
+  assert.equal(t2.engine.bots().find((x) => x.name === 'beta').status, 'queued');
+  at = new Date('2026-12-06T10:31:00Z');
+  const t3 = mk({ tmp: t.tmp, now: () => at });
+  await t3.engine.start();
+  await until(() => t3.started.length >= 1);
+  assert.equal(t3.engine.health().limitedUntil, null);
 });

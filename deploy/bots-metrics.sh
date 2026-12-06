@@ -9,9 +9,11 @@ body="$(curl -s --max-time 5 -w '\n%{http_code}' "$URL" 2>/dev/null)" || body=""
 code="${body##*$'\n'}"
 json="${body%$'\n'*}"
 up=0; [[ $code == 200 ]] && up=1
-auth=1; running=0
-if jq -e . >/dev/null 2>&1 <<<"$json"; then
+auth=1; running=0; push=1
+if jq -e 'type == "object"' >/dev/null 2>&1 <<<"$json"; then
   [[ "$(jq -r '.authOk' <<<"$json")" == false ]] && auth=0
+  # pushOk yoksa (özellik yok/eski sürüm) 1 say
+  [[ "$(jq -r '.pushOk' <<<"$json")" == false ]] && push=0
   running="$(jq -r '(.running // 0) | tostring' <<<"$json")"
 fi
 [[ $running =~ ^[0-9]+$ ]] || running=0
@@ -22,6 +24,7 @@ newest="$(ls -1t "$BK"/daily/*.tar.gz 2>/dev/null | head -1 || true)"
 # offsite/verify başarı işaretleri (offsite.sh / verify-backup.sh yazar); yoksa 0
 off=0; [[ -f $BK/offsite.ok ]] && off="$(stat -c %Y "$BK/offsite.ok")"
 ver=0; [[ -f $BK/verify.ok ]] && ver="$(stat -c %Y "$BK/verify.ok")"
+overf=0; [[ -f $BK/offsite-verify.ok ]] && overf="$(stat -c %Y "$BK/offsite-verify.ok")"
 
 tmp="$(mktemp "$OUT.XXXXXX")"
 cat >"$tmp" <<EOF
@@ -37,6 +40,10 @@ bots_backup_last_success_timestamp_seconds $last
 bots_offsite_last_success_timestamp_seconds $off
 # TYPE bots_verify_last_success_timestamp_seconds gauge
 bots_verify_last_success_timestamp_seconds $ver
+# TYPE bots_offsite_verify_last_success_timestamp_seconds gauge
+bots_offsite_verify_last_success_timestamp_seconds $overf
+# TYPE bots_push_ok gauge
+bots_push_ok $push
 EOF
 chmod 644 "$tmp"
 mv "$tmp" "$OUT"

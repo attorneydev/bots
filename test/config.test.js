@@ -30,3 +30,9 @@ test('regexes', () => {
   assert.ok(RUN_ID_RE.test('20261205-101500-ab12') && !RUN_ID_RE.test('../x'));
   assert.ok(MODEL_RE.test('claude-opus-4[1m]') && !MODEL_RE.test('-x') && !MODEL_RE.test('a b'));
 });
+
+test('limitHoldMin', () => {
+  assert.equal(loadConfig({}).limitHoldMin, 30);
+  assert.equal(loadConfig({ BOTS_LIMIT_HOLD_MIN: '5' }).limitHoldMin, 5);
+  assert.throws(() => loadConfig({ BOTS_LIMIT_HOLD_MIN: '0' }));
+});

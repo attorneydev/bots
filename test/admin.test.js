@@ -9,6 +9,7 @@ import {
   trashSteps, trashLocal, restoreLocal, purgeSteps, purgeFindStep, purgeUserdelStep, purgeLocal, purgeMode, buildDef,
 } from '../lib/admin.js';
 
+const NIGHT_GLOB = 'bots-night-a1-????????.service';
 const UNIT_GLOB = 'bots-a1-' + '[0-9]'.repeat(14) + '-????.service';
 
 const cfg = loadConfig({ BOTS_HOME: '/h', BOTS_DATA: '/d', BOTS_SECRETS: '/s', BOTS_OPT: '/o' });
@@ -29,6 +30,7 @@ test('installSteps argv', () => {
     ['install', '-d', '-o', 'root', '-g', 'root', '-m', '755', '/o/rel-20261205', '/o/rel-20261205/bin'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/claude-wrap.sh', '/o/rel-20261205/claude-wrap.sh'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/guard.mjs', '/o/rel-20261205/guard.mjs'],
+    ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/secret-wrap.sh', '/o/rel-20261205/secret-wrap.sh'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/bin/bots', '/o/rel-20261205/bin/bots'],
     ['ln', '-sfn', 'rel-20261205', '/o/current.tmp'],
     ['mv', '-T', '/o/current.tmp', '/o/current'],
@@ -60,12 +62,13 @@ test('createSteps argv and name validation', () => {
 });
 
 test('trash/restore', () => {
-  assert.deepEqual(trashSteps(cfg, 'a1'), [['systemctl', 'stop', UNIT_GLOB]]);
+  assert.deepEqual(trashSteps(cfg, 'a1'), [['systemctl', 'stop', UNIT_GLOB, NIGHT_GLOB]]);
   const home = tmp();
   const c = { ...cfg, home };
   fs.mkdirSync(path.join(home, 'a1'));
   trashLocal(c, 'a1');
   assert.ok(fs.existsSync(path.join(home, '_trash', 'a1')));
+  assert.ok(Number.isFinite(Date.parse(fs.readFileSync(path.join(home, '_trash', 'a1', '.trashed-at'), 'utf8'))));
   fs.mkdirSync(path.join(home, 'a1'));
   assert.throws(() => restoreLocal(c, 'a1'), /exists/);
   fs.rmdirSync(path.join(home, 'a1'));
@@ -78,7 +81,7 @@ test('trash/restore', () => {
 test('purge steps stay inside allowed paths', () => {
   const s = purgeSteps(cfg, 'a1');
   assert.deepEqual(s, [
-    ['systemctl', 'stop', UNIT_GLOB],
+    ['systemctl', 'stop', UNIT_GLOB, NIGHT_GLOB],
     ['pkill', '-KILL', '-u', 'bot-a1'],
     ['rm', '-rf', '--one-file-system', '/d/a1'],
   ]);
@@ -88,13 +91,18 @@ test('purge steps stay inside allowed paths', () => {
 
 test('purgeLocal removes ctl, trash, schedules; refuses non-trashed existing home', () => {
   const home = tmp(), data = tmp();
-  const c = { ...cfg, home, data, ctlDir: path.join(data, '_ctl'), serverDir: path.join(data, '_server') };
+  const c = { ...cfg, home, data, secrets: path.join(data, 'sec'), ctlDir: path.join(data, '_ctl'), serverDir: path.join(data, '_server') };
   fs.mkdirSync(path.join(c.ctlDir, 'a1'), { recursive: true });
   fs.mkdirSync(path.join(home, '_trash', 'a1'), { recursive: true });
   fs.mkdirSync(path.join(c.serverDir, 'schedules'), { recursive: true });
   fs.mkdirSync(path.join(c.serverDir, 'runs', 'a1'), { recursive: true });
   fs.writeFileSync(path.join(c.serverDir, 'schedules', 'a1.json'), '[]');
+  fs.mkdirSync(path.join(c.secrets, 'a1'), { recursive: true });
+  fs.mkdirSync(path.join(c.serverDir, 'night'), { recursive: true });
+  fs.writeFileSync(path.join(c.serverDir, 'night', 'a1.json'), '[]');
   purgeLocal(c, 'a1');
+  assert.ok(!fs.existsSync(path.join(c.serverDir, 'night', 'a1.json')));
+  assert.ok(!fs.existsSync(path.join(c.secrets, 'a1')));
   assert.ok(!fs.existsSync(path.join(c.ctlDir, 'a1')));
   assert.ok(!fs.existsSync(path.join(home, '_trash', 'a1')));
   assert.ok(!fs.existsSync(path.join(c.serverDir, 'schedules', 'a1.json')));
@@ -125,6 +133,27 @@ test('stop glob does not match a longer bot name', () => {
   const re = new RegExp('^' + g.replace('.', '\\.').replaceAll('[0-9]', '\\d').replaceAll('?', '.') + '$');
   assert.ok(re.test('bots-a1-20261205123456-ab12.service'));
   assert.ok(!re.test('bots-a1-x-20261205123456-ab12.service'));
+});
+
+test('night stop glob matches only this bot\'s night units', () => {
+  const g = trashSteps(cfg, 'a1')[0][3];
+  const re = new RegExp('^' + g.replace('.', '\\.').replaceAll('?', '.') + '$');
+  assert.ok(re.test('bots-night-a1-0123abcd.service'));
+  assert.ok(!re.test('bots-night-a1-x-0123abcd.service'));
+  assert.ok(!re.test('bots-night-a2-0123abcd.service'));
+});
+
+test('purgeLocal removes the trash entry last, so a failed purge stays retryable as full', () => {
+  const home = tmp(), data = tmp();
+  const c = { ...cfg, home, data, secrets: path.join(data, 'sec'), ctlDir: path.join(data, '_ctl'), serverDir: path.join(data, '_server') };
+  fs.mkdirSync(path.join(home, '_trash', 'a1'), { recursive: true });
+  const real = fs.rmSync;
+  let threw = false;
+  const m = test.mock.method(fs, 'rmSync', (p, o) => { if (String(p).endsWith(path.join('schedules', 'a1.json'))) throw new Error('boom'); return real(p, o); });
+  try { purgeLocal(c, 'a1'); } catch { threw = true; }
+  m.mock.restore();
+  assert.ok(threw);
+  assert.ok(fs.existsSync(path.join(home, '_trash', 'a1')));
 });
 
 test('buildDef rejects bad preset; purgeMode finish', () => {

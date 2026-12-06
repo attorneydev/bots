@@ -29,3 +29,23 @@ test('systemPromptFor substitutes <name>', () => {
   assert.equal(systemPromptFor(b, 'I am <name>, bots <name>'), 'I am news, bots news\n\ndo it');
   assert.deepEqual(MCP_EMPTY, { mcpServers: {} });
 });
+
+test('draft preset: no tools, research guard and the full research deny list', () => {
+  const d = policyFor(parseBot('builder', { description: 'x', preset: 'draft' }), cfg);
+  const r = policyFor(parseBot('news', { description: 'x' }), cfg);
+  assert.deepEqual(d.permissions.allow, []);
+  assert.equal(d.hooks.PreToolUse[0].hooks[0].command, cfg.guard + ' --research');
+  assert.deepEqual(d.permissions.deny, r.permissions.deny);
+});
+
+test('shipped builder template is a valid draft bot and its example block is a valid bot', async () => {
+  const fs = await import('node:fs');
+  const { extractDraft } = await import('../public/draft.js');
+  const dir = new URL('../templates/builder/', import.meta.url);
+  const md = fs.readFileSync(new URL('CLAUDE.md', dir), 'utf8');
+  const b = parseBot('builder', JSON.parse(fs.readFileSync(new URL('bot.json', dir), 'utf8')), md);
+  assert.equal(b.preset, 'draft');
+  const ex = extractDraft(md);
+  const p = parseBot(ex.name, ex, ex.instructions);
+  assert.equal(p.preset, 'research');
+});
