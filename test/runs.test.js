@@ -114,6 +114,8 @@ test('prune keeps runs with an unparseable date', () => {
     const r = mk(s); r.status = 'done'; r.endedAt = 'garbage'; r.createdAt = 'garbage'; s.save(r);
     s.prune({ days: 90, now: new Date(Date.now() + 100 * 86400e3) });
     assert.ok(s.get('news', r.id));
+    s.prune({ maxBytes: 0 }); // but it is not exempt from the size cap
+    assert.equal(s.get('news', r.id), null);
   } finally { t.done(); }
 });
 
@@ -131,7 +133,8 @@ test('prune enforces the size cap, oldest finished first, never running runs', (
     mkRun('20260101-000002-bbbb', 'running'); // oldest-but-one, but running: never pruned
     mkRun('20260101-000003-cccc', 'done');
     mkRun('20260101-000004-dddd', 'done');
-    s.prune({ maxBytes: 3000 }); // record files add ~300 B each
+    const keep = 1000 + fs.statSync(s.paths('news', '20260101-000003-cccc').record).size;
+    s.prune({ maxBytes: 2 * keep });
     assert.equal(s.get('news', '20260101-000001-aaaa'), null);
     assert.ok(!fs.existsSync(s.paths('news', '20260101-000001-aaaa').stream));
     for (const id of ['20260101-000002-bbbb', '20260101-000003-cccc', '20260101-000004-dddd']) assert.ok(s.get('news', id));
