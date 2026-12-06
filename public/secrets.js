@@ -1,1 +1,49 @@
-// secrets feature screen: filled in by its own task.
+import { el, api, when, menu, sheet } from './core.js';
+
+const s = sheet('secrets-sheet', 'Sırlar');
+
+async function render(msg) {
+  const box = el('div');
+  if (msg) box.append(el('div', 'banner', msg));
+  let data;
+  try { data = await api('/secrets'); } catch (e) { box.append(el('div', 'err-text', e.message)); s.main.replaceChildren(box); return; }
+  const scopes = [['_shared', 'Ortak', data.shared], ...Object.entries(data.bots).map(([n, l]) => [n, n, l])];
+
+  const form = el('div', 'card');
+  const scope = el('select');
+  for (const [id, label] of scopes) { const o = el('option', null, label); o.value = id; scope.append(o); }
+  const name = el('input'); name.placeholder = 'ad (ör. github-token)'; name.autocomplete = 'off';
+  const value = el('input'); value.type = 'password'; value.placeholder = 'değer'; value.autocomplete = 'off';
+  const err = el('div', 'err-text');
+  const save = el('button', 'pri', 'Kaydet');
+  save.onclick = async () => {
+    save.disabled = true; err.textContent = '';
+    try { await api('/secrets', { scope: scope.value, name: name.value.trim(), value: value.value }); value.value = ''; render('Kaydedildi'); }
+    catch (e) { err.textContent = e.message; save.disabled = false; }
+  };
+  form.append(scope, name, value, save, err, el('div', 'hint', 'Değer kaydedildikten sonra bir daha gösterilmez.'));
+  box.append(form);
+
+  for (const [id, label, items] of scopes) {
+    const card = el('div', 'card');
+    card.append(el('div', 'name', label));
+    if (!items.length) card.append(el('div', 'empty', 'Sır yok'));
+    for (const it of items) {
+      const row = el('div', 'row');
+      const t = el('div', 'body'); t.append(el('div', 'name', it.name), el('div', 'sub', when(it.updatedAt)));
+      const ch = el('button', null, 'Değiştir');
+      ch.onclick = () => { scope.value = id; name.value = it.name; value.focus(); scrollTo(0, 0); };
+      const rm = el('button', 'danger', 'Sil');
+      rm.onclick = async () => {
+        if (!confirm(`${it.name} silinsin mi?`)) return;
+        try { await api('/secrets/delete', { scope: id, name: it.name }); render('Silindi'); } catch (e) { render(e.message); }
+      };
+      row.append(t, ch, rm);
+      card.append(row);
+    }
+    box.append(card);
+  }
+  s.main.replaceChildren(box);
+}
+
+menu('Sırlar', () => { render(); s.open(); });
