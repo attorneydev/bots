@@ -443,3 +443,14 @@ test('an interrupted run notifies', async () => {
   assert.equal(n.length, 1);
   assert.match(n[0].text, new RegExp(`${a.run.id}.*not resumed`));
 });
+
+test('a refused scheduled submit notifies; a chat refusal does not', () => {
+  const t = mk({ bots: { alpha: { maxRunsPerHour: 1 } } });
+  assert.ok(t.engine.submit('alpha', { trigger: 'schedule', prompt: 'a' }).ok);
+  assert.equal(t.engine.submit('alpha', { trigger: 'chat', prompt: 'b' }).reason, 'breaker');
+  assert.equal(t.engine.notifications().length, 0);
+  assert.equal(t.engine.submit('alpha', { trigger: 'schedule', prompt: 'c' }).reason, 'breaker');
+  const n = t.engine.notifications();
+  assert.equal(n.length, 1);
+  assert.equal(n[0].text, 'Scheduled run of alpha skipped: breaker.');
+});

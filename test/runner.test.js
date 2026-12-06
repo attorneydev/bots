@@ -7,6 +7,7 @@ import { loadConfig } from '../lib/config.js';
 import { createRunStore } from '../lib/runs.js';
 import { createRunner } from '../lib/runner.js';
 
+const until = async (fn) => { for (let i = 0; i < 200 && !fn(); i++) await new Promise(r => setTimeout(r, 5)); };
 const bot = { name: 'alpha', model: 'sonnet', effort: 'low', fallbackModel: null, timeoutMin: 5, preset: 'research', instructions: 'Do things.' };
 const line = o => JSON.stringify(o) + '\n';
 const TEXT = line({ type: 'assistant', message: { content: [{ type: 'text', text: 'hi' }] } });
@@ -262,4 +263,23 @@ test('close stops polling and never finishes', async () => {
   await new Promise(r => setTimeout(r, 60));
   assert.equal(t.calls.length, n);
   assert.equal(t.counter.finishes, 0);
+});
+
+test('a check that resolves inactive after close does not finalize', async () => {
+  const t = setup({ active: [] });
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const calls = [];
+  const exec = async (cmd, args) => {
+    if (args[0] === 'is-active') { calls.push(1); await gate; return { code: 0, stdout: 'inactive\n', stderr: '' }; }
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  let finishes = 0;
+  const r = (await import('../lib/runner.js')).createRunner({ cfg: t.cfg, store: t.store, exec, onEvent() {}, onFinish: () => { finishes++; }, pollMs: 5, checkMs: 10 });
+  await r.start(t.run, bot, 'common');
+  await until(() => calls.length > 0);
+  r.close();
+  release();
+  await new Promise(x => setTimeout(x, 40));
+  assert.equal(finishes, 0);
 });
