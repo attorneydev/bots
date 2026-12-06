@@ -22,7 +22,8 @@ health() { for _ in $(seq 30); do curl -fsS -m 3 "$URL/health" 2>/dev/null && re
 apply() { (cd "$LIVE" && bin/bots-admin install) && sudo systemctl restart bots.service; }
 
 PREV=$(git -C "$LIVE" rev-parse HEAD)
-git -C "$LIVE" fetch -q "$SRC" main && git -C "$LIVE" merge -q --ff-only "$SHA"
+git -C "$LIVE" fetch -q "$SRC" main || refuse "fetch failed"
+git -C "$LIVE" merge -q --ff-only "$SHA" || refuse "live cannot fast-forward to $SHA"
 if apply && OUT=$(health); then
   echo "$OUT"; echo "deployed $(git -C "$LIVE" rev-parse --short HEAD)"; exit 0
 fi

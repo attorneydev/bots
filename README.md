@@ -90,7 +90,7 @@ Backup: `deploy/backup.sh` (daily, to `/srv/backup/bots/daily/<date>.tar.gz`) ho
 Restore:
 
 1. Extract into a temp dir: `T=$(mktemp -d) && sudo tar -xzf <archive> -C "$T"`
-2. Copy `bots-home` back as the server user: `cp -a "$T/srv/apps/bots-home/." /srv/apps/bots-home/`
+2. Copy `bots-home` back (extracted files are root-owned): `sudo cp -a "$T/srv/apps/bots-home/." /srv/apps/bots-home/ && sudo chown -R <server-user>: /srv/apps/bots-home`
 3. For each bot, copy its `memory` dir back and fix ownership:
    `sudo cp -a "$T/srv/apps/bots-data/<name>/memory/." /srv/apps/bots-data/<name>/memory/`
    `sudo chown -R bot-<name>:bot-<name> /srv/apps/bots-data/<name>/memory`
