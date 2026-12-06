@@ -4,9 +4,10 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOME_DIR="${BOTS_HOME:-/srv/apps/bots-home}"
 DEST="${BOTS_BACKUP_DIR:-/srv/backup/bots}"
-BAD='bots-secrets|/claude/|/chrome/'
+DATA="${BOTS_DATA:-/srv/apps/bots-data}"
+BAD="bots-secrets|^${DATA#/}/[^/]+/(claude|chrome)/"
 
-arc="${1:-$(ls -1 "$DEST"/daily/*.tar.gz 2>/dev/null | sort | tail -1)}"
+arc="${1:-$(ls -1 "$DEST"/daily/*.tar.gz 2>/dev/null | sort | tail -1 || true)}"
 [[ -n $arc && -f $arc ]] || { echo "yedek bulunamadı" >&2; exit 1; }
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

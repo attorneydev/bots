@@ -7,7 +7,7 @@ HOME_DIR="${BOTS_HOME:-/srv/apps/bots-home}"
 DATA="${BOTS_DATA:-/srv/apps/bots-data}"
 DEST="${BOTS_BACKUP_DIR:-/srv/backup/bots}"
 RE='^[a-z][a-z0-9-]{0,22}[a-z0-9]$'   # lib/config.js NAME_RE ile aynı
-BAD='bots-secrets|/claude/|/chrome/'
+BAD="bots-secrets|^${DATA#/}/[^/]+/(claude|chrome)/"
 
 mkdir -p "$DEST/daily"
 paths=("${HOME_DIR#/}")
@@ -24,7 +24,8 @@ done
 out="$DEST/daily/$(date -u +%F).tar.gz"
 tmp="$out.tmp.$$"
 trap 'rm -f "$tmp"' EXIT
-tar -czf "$tmp" -C / "${paths[@]}"
+# tar çıkış 1 = "dosya okunurken değişti": yedek yine geçerli, içerik kapısı aşağıda
+tar -czf "$tmp" -C / "${paths[@]}" || [[ $? -eq 1 ]]
 list="$(tar -tzf "$tmp")"
 if ! grep -qxF "${HOME_DIR#/}/_common.md" <<<"$list" || grep -Eq "$BAD" <<<"$list"; then
   echo "backup doğrulaması başarısız: $tmp" >&2; exit 1

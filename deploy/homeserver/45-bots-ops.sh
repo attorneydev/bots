@@ -23,7 +23,6 @@ StandardError=append:$BK/$n.log"
   put_file "/etc/systemd/system/$1.service" 0644 <<UNIT
 [Unit]
 Description=$1
-After=network-online.target
 
 [Service]
 Type=oneshot

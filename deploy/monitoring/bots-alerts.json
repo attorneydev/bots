@@ -1,4 +1,5 @@
 [
   {"uid":"box-bots-down","title":"BotsDown","severity":"warning","expr":"bots_up{job=\"node\",instance=\"myserver\"} and on() (time() - node_textfile_mtime_seconds{job=\"node\",instance=\"myserver\",file=~\".*bots.prom\"} < 300)","op":"lt","threshold":1,"for":"3m","noData":"Alerting","summary":"bots servisi cevap vermiyor (3 dk): /health başarısız ya da metrik eski"},
-  {"uid":"box-bot-auth","title":"BotAuthExpired","severity":"warning","expr":"bots_auth_ok{job=\"node\",instance=\"myserver\"}","op":"lt","threshold":1,"for":"0s","noData":"OK","summary":"Botların Claude token'ı geçersiz veya süresi dolmuş: claude setup-token ile yenile"}
+  {"uid":"box-bot-auth","title":"BotAuthExpired","severity":"warning","expr":"bots_auth_ok{job=\"node\",instance=\"myserver\"}","op":"lt","threshold":1,"for":"0s","noData":"OK","summary":"Botların Claude token'ı geçersiz veya süresi dolmuş: claude setup-token ile yenile"},
+  {"uid":"box-bots-backup","title":"BotsBackupStale","severity":"warning","expr":"time() - bots_backup_last_success_timestamp_seconds{job=\"node\",instance=\"myserver\"}","op":"gt","threshold":129600,"for":"10m","noData":"OK","summary":"bots yedeği 36 saattir alınmadı: /srv/backup/bots/backup.log kontrol et"}
 ]
