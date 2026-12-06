@@ -59,6 +59,11 @@ test('verify passes on a fresh backup, notes bot drift as info, fails on a broke
   assert.equal(r2.status, 0, r2.stdout + r2.stderr);
   assert.match(r2.stdout, /info: bot listesi farklı/);
   assert.ok(fs.existsSync(path.join(f.out, 'verify.ok')));
+  // a manual run with an archive argument writes no marker
+  fs.rmSync(path.join(f.out, 'verify.ok'));
+  const arcArg = path.join(f.out, 'daily', fs.readdirSync(path.join(f.out, 'daily'))[0]);
+  assert.equal(spawnSync('bash', ['deploy/verify-backup.sh', arcArg], { env: f.env }).status, 0);
+  assert.ok(!fs.existsSync(path.join(f.out, 'verify.ok')));
   // a bot that is broken inside the archive fails
   fs.writeFileSync(path.join(f.home, 'alpha/bot.json'), '{bad');
   execFileSync('bash', ['deploy/backup.sh'], { env: f.env });
@@ -121,6 +126,8 @@ test('offsite round trip through a local bare repo', (t) => {
   assert.equal(v.status, 0, v.stdout + v.stderr);
   assert.match(v.stdout, /RESTORE VERIFIED \(1 bots\)/);
   assert.ok(fs.existsSync(path.join(f.out, 'offsite.ok')));
+  assert.ok(fs.existsSync(path.join(f.out, 'offsite-verify.ok')));
+  assert.ok(!fs.existsSync(path.join(f.out, 'verify.ok')));
   const { BOTS_OFFSITE_REMOTE, ...noRemote } = env;
   assert.equal(spawnSync('bash', ['deploy/offsite.sh'], { env: noRemote }).status, 1);
   const { BOTS_BACKUP_PASSFILE, ...noPass } = env;

@@ -2,6 +2,7 @@
 # Live end-to-end test of the bots engine on this machine (Plan 2a, Task 13). Uses real Claude (haiku).
 # Prereq: `bots-admin init/install/create ittest --preset ops` done (see docs/superpowers/plans/2026-12-05-plan-2a-live.md).
 # Run: BOTS_LIVE=1 test/live.sh   (cleanup via bots-admin trash/purge is Step 6, run with CLEANUP=1)
+# With SERVICE=1 and BOTS_TS_USER set (the login the service requires), api/post send it as Tailscale-User-Login.
 [ "${BOTS_LIVE:-}" = 1 ] || { echo "skipped (set BOTS_LIVE=1)"; exit 0; }
 set -u
 cd "$(dirname "$0")/.."
@@ -12,8 +13,9 @@ FAILS=0; SRV=
 ok()   { echo "PASS $1"; }
 bad()  { echo "FAIL $1"; FAILS=$((FAILS+1)); }
 check(){ if eval "$2"; then ok "$1"; else bad "$1  [$2]"; fi; }
-api()  { curl -s -H "Host: 127.0.0.1:$PORT" "$URL$1"; }
-post() { curl -s -X POST -H "Host: 127.0.0.1:$PORT" -H 'content-type: application/json' -H "Origin: $URL" -d "$2" "$URL$1"; }
+TSH=(); [ "${SERVICE:-}" = 1 ] && [ -n "${BOTS_TS_USER:-}" ] && TSH=(-H "Tailscale-User-Login: $BOTS_TS_USER")
+api()  { curl -s "${TSH[@]}" -H "Host: 127.0.0.1:$PORT" "$URL$1"; }
+post() { curl -s "${TSH[@]}" -X POST -H "Host: 127.0.0.1:$PORT" -H 'content-type: application/json' -H "Origin: $URL" -d "$2" "$URL$1"; }
 DEVPID=$(cat "${BOTS_DATA:-/srv/apps/bots-data}/_server/server.pid" 2>/dev/null)
 if [ "${SERVICE:-}" != 1 ] && [ -n "$DEVPID" ] && kill -0 "$DEVPID" 2>/dev/null; then echo "a bots server is already running (pid $DEVPID); use SERVICE=1"; exit 1; fi
 SVC_HUP() { sudo systemctl kill -s HUP --kill-whom=main bots.service; }

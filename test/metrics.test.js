@@ -22,7 +22,8 @@ test('metrics: up, auth and running from /health', async (t) => {
 
   let l = await go();
   for (const x of ['bots_up 1', 'bots_auth_ok 0', 'bots_running 2', 'bots_backup_last_success_timestamp_seconds 0',
-    'bots_offsite_last_success_timestamp_seconds 0', 'bots_verify_last_success_timestamp_seconds 0']) assert.ok(l.includes(x), x);
+    'bots_offsite_last_success_timestamp_seconds 0', 'bots_verify_last_success_timestamp_seconds 0',
+    'bots_offsite_verify_last_success_timestamp_seconds 0', 'bots_push_ok 1']) assert.ok(l.includes(x), x);
   assert.equal(fs.statSync(out).mode & 0o777, 0o644);
 
   const arc = path.join(bk, 'daily/a.tar.gz');
@@ -32,10 +33,16 @@ test('metrics: up, auth and running from /health', async (t) => {
   l = await go();
   assert.ok(l.includes('bots_backup_last_success_timestamp_seconds 1700000000'));
 
-  for (const [f, ts] of [['offsite.ok', 1700000100], ['verify.ok', 1700000200]]) { fs.writeFileSync(path.join(bk, f), ''); fs.utimesSync(path.join(bk, f), ts, ts); }
+  for (const [f, ts] of [['offsite.ok', 1700000100], ['verify.ok', 1700000200], ['offsite-verify.ok', 1700000300]]) { fs.writeFileSync(path.join(bk, f), ''); fs.utimesSync(path.join(bk, f), ts, ts); }
   l = await go();
   assert.ok(l.includes('bots_offsite_last_success_timestamp_seconds 1700000100'));
   assert.ok(l.includes('bots_verify_last_success_timestamp_seconds 1700000200'));
+  assert.ok(l.includes('bots_offsite_verify_last_success_timestamp_seconds 1700000300'));
+
+  body = { ok: true, authOk: false, running: 2, pushOk: false };
+  assert.ok((await go()).includes('bots_push_ok 0'));
+  body = { ok: true, authOk: false, running: 2, pushOk: true };
+  assert.ok((await go()).includes('bots_push_ok 1'));
 
   status = 503; body = { ok: false, authOk: true, running: 0 };
   l = await go();
@@ -47,8 +54,13 @@ test('metrics: up, auth and running from /health', async (t) => {
   for (const x of ['bots_up 0', 'bots_auth_ok 1', 'bots_running 0']) assert.ok(l.includes(x), x);
 });
 
-test('bots-alerts.json has the five rules', () => {
+test('bots-alerts.json has the seven rules', () => {
   const rules = JSON.parse(fs.readFileSync('deploy/monitoring/bots-alerts.json', 'utf8'));
-  assert.deepEqual(rules.map((r) => r.uid), ['box-bots-down', 'box-bot-auth', 'box-bots-backup', 'box-bots-offsite', 'box-bots-verify']);
+  assert.deepEqual(rules.map((r) => r.uid), ['box-bots-down', 'box-bot-auth', 'box-bots-backup', 'box-bots-offsite', 'box-bots-verify', 'box-bots-offsite-verify', 'box-bots-push']);
   assert.match(rules[1].summary, /run any bot once/);
+  assert.match(rules[4].expr, /bots_verify_last_success_timestamp_seconds/);
+  assert.match(rules[5].expr, /bots_offsite_verify_last_success_timestamp_seconds/);
+  assert.equal(rules[5].threshold, 950400);
+  assert.equal(rules[6].expr, 'bots_push_ok{job="node",instance="myserver"}');
+  assert.equal(rules[6].for, '30m');
 });
