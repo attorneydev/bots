@@ -149,3 +149,16 @@ test('createVault path/has validate', async () => {
   await call('POST', ['secrets'], { scope: '_shared', name: 'foo', value: 'x' });
   assert.equal(v.has('_shared', 'foo'), true);
 });
+
+test('a short write fails with 500 and the existing secret is untouched', async t => {
+  const { root, call } = setup();
+  const dir = path.join(root, 'alpha');
+  await call('POST', ['secrets'], { scope: 'alpha', name: 'keep', value: 'old' });
+  t.mock.method(console, 'error', () => {});
+  const m = t.mock.method(fs, 'writeSync', () => 1);
+  const r = await call('POST', ['secrets'], { scope: 'alpha', name: 'keep', value: VAL });
+  m.mock.restore();
+  assert.equal(r.code, 500);
+  assert.equal(fs.readFileSync(path.join(dir, 'keep'), 'utf8'), 'old');
+  assert.deepEqual(fs.readdirSync(dir), ['keep']);
+});
