@@ -252,3 +252,14 @@ test('stop() during the systemd-run window stops the unit once it exists', async
   assert.ok(calls.findIndex((c, i) => i > iRun && c[2] === 'stop') > iRun, 'systemctl stop issued after start');
   assert.equal(calls.filter(c => c[2] === 'stop').length, 2);
 });
+
+test('close stops polling and never finishes', async () => {
+  const t = setup({ active: Array(100).fill('active') });
+  await t.runner.start(t.run, bot, 'common');
+  await new Promise(r => setTimeout(r, 30));
+  t.runner.close();
+  const n = t.calls.length;
+  await new Promise(r => setTimeout(r, 60));
+  assert.equal(t.calls.length, n);
+  assert.equal(t.counter.finishes, 0);
+});

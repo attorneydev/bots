@@ -105,3 +105,15 @@ test('drop keeps runs the predicate protects', () => {
   assert.deepEqual(q.drop('a', (r) => r === 'a1'), ['a2']);
   assert.deepEqual(q.snapshot().waiting, { a: 1 });
 });
+
+test('refusal reports breaker and queue_full without recording', () => {
+  const { q } = mk(2);
+  const a = bot('a', { maxRunsPerHour: 2 });
+  for (let i = 0; i < 10; i++) assert.equal(q.refusal(a), null);
+  assert.equal(q.enqueue('a1', a).ok, true);
+  assert.equal(q.enqueue('a2', a).ok, true);
+  assert.equal(q.refusal(a), 'breaker');
+  const b = bot('b');
+  for (let i = 0; i < 6; i++) q.enqueue(`b${i}`, b); // 1 running + 5 waiting
+  assert.equal(q.refusal(b), 'queue_full');
+});

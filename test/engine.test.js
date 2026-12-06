@@ -150,7 +150,7 @@ test('a gone resume run retries with the root prompt', async () => {
   await wait(40);
   t.engine.close();
   const t2 = mk({ tmp: t.tmp, env: { BOTS_MAX_PARALLEL: '4' } });
-  // record from the first engine was finalized interrupted by its runner; make it look unfinished
+  // the first engine may have finalized the record before close(); make it look unfinished
   const store = path.join(t.cfg.serverDir, 'runs', 'alpha', root.run.id + '.json');
   const rec = JSON.parse(fs.readFileSync(store, 'utf8'));
   rec.status = 'running'; rec.endedAt = null;
@@ -412,4 +412,34 @@ test('recover re-enqueues queued runs oldest first, not in readdir order', async
   await until(() => t2.started.length >= 1);
   assert.equal(t2.started[0].args.includes('--resume'), false, 'run a (--session-id) starts first');
   await t2.idleDone();
+});
+
+test('refused submits create no files', () => {
+  const t = mk({ bots: { alpha: { maxRunsPerHour: 1 } } });
+  assert.ok(t.engine.submit('alpha', { prompt: 'a' }).ok);
+  assert.deepEqual(t.engine.submit('alpha', { prompt: 'b' }), { ok: false, reason: 'breaker' });
+  const d = path.join(t.cfg.serverDir, 'runs', 'alpha');
+  assert.equal(fs.readdirSync(d).filter(f => f.endsWith('.json')).length, 1);
+});
+
+test('close stops watchers: a unit that dies after close is not finalized', async () => {
+  const t = mk();
+  const a = t.engine.submit('alpha', { prompt: 'x' });
+  await until(() => t.started.length === 1);
+  t.engine.close();
+  await t.finish(0, '');
+  await wait(80);
+  assert.equal(t.status('alpha', a.run.id), 'running');
+});
+
+test('an interrupted run notifies', async () => {
+  const t = mk();
+  const a = t.engine.submit('alpha', { prompt: 'x' });
+  await until(() => t.started.length === 1);
+  await t.finish(0, '');
+  await until(() => t.status('alpha', a.run.id) !== 'running');
+  assert.equal(t.status('alpha', a.run.id), 'interrupted');
+  const n = t.engine.notifications();
+  assert.equal(n.length, 1);
+  assert.match(n[0].text, new RegExp(`${a.run.id}.*not resumed`));
 });
