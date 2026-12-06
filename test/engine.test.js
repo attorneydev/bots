@@ -673,3 +673,27 @@ test('usage limit: a retry chain through a gone retry is bounded', async () => {
   assert.equal(t2.engine.runView('alpha', r2).retriedBy, undefined);
   assert.equal(t2.started.length, 2);
 });
+
+test('usage limit: hold written by a real limited run survives a restart', async () => {
+  let at = new Date('2026-12-06T10:00:00Z');
+  const t = mk({ now: () => at });
+  const a = t.engine.submit('alpha', { prompt: 'x' });
+  await until(() => t.started.length === 1);
+  await t.finish(0, LIMIT);
+  await until(() => t.status('alpha', a.run.id) === 'limited');
+  const until1 = t.engine.health().limitedUntil;
+  assert.ok(until1);
+  at = new Date('2026-12-06T10:10:00Z');
+  const t2 = mk({ tmp: t.tmp, now: () => at });
+  assert.equal(t2.engine.health().limitedUntil, until1);
+  await t2.engine.start();
+  t2.engine.submit('beta', { prompt: 'y' });
+  await wait(80);
+  assert.equal(t2.started.length, 0);
+  assert.equal(t2.engine.bots().find((x) => x.name === 'beta').status, 'queued');
+  at = new Date('2026-12-06T10:31:00Z');
+  const t3 = mk({ tmp: t.tmp, now: () => at });
+  await t3.engine.start();
+  await until(() => t3.started.length >= 1);
+  assert.equal(t3.engine.health().limitedUntil, null);
+});
