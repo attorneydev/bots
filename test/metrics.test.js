@@ -43,6 +43,9 @@ test('metrics: up, auth and running from /health', async (t) => {
   assert.ok((await go()).includes('bots_push_ok 0'));
   body = { ok: true, authOk: false, running: 2, pushOk: true };
   assert.ok((await go()).includes('bots_push_ok 1'));
+  body = [1]; // valid JSON but not an object: still writes all metrics
+  l = await go();
+  assert.ok(l.includes('bots_up 1') && l.includes('bots_running 0') && l.includes('bots_push_ok 1'));
 
   status = 503; body = { ok: false, authOk: true, running: 0 };
   l = await go();
@@ -51,7 +54,7 @@ test('metrics: up, auth and running from /health', async (t) => {
   srv.closeAllConnections?.();
   await new Promise((r) => srv.close(r));
   l = await go();
-  for (const x of ['bots_up 0', 'bots_auth_ok 1', 'bots_running 0']) assert.ok(l.includes(x), x);
+  for (const x of ['bots_up 0', 'bots_auth_ok 1', 'bots_running 0', 'bots_push_ok 1']) assert.ok(l.includes(x), x);
 });
 
 test('bots-alerts.json has the seven rules', () => {
@@ -63,4 +66,7 @@ test('bots-alerts.json has the seven rules', () => {
   assert.equal(rules[5].threshold, 950400);
   assert.equal(rules[6].expr, 'bots_push_ok{job="node",instance="myserver"}');
   assert.equal(rules[6].for, '30m');
+  assert.match(rules[5].expr, /> 0\)$/); // inert until the first success
+  assert.equal(rules[5].noData, 'OK'); assert.equal(rules[6].noData, 'OK');
+  assert.equal(rules[6].op, 'lt'); assert.equal(rules[6].threshold, 1);
 });

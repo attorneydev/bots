@@ -10,7 +10,7 @@ code="${body##*$'\n'}"
 json="${body%$'\n'*}"
 up=0; [[ $code == 200 ]] && up=1
 auth=1; running=0; push=1
-if jq -e . >/dev/null 2>&1 <<<"$json"; then
+if jq -e 'type == "object"' >/dev/null 2>&1 <<<"$json"; then
   [[ "$(jq -r '.authOk' <<<"$json")" == false ]] && auth=0
   # pushOk yoksa (özellik yok/eski sürüm) 1 say
   [[ "$(jq -r '.pushOk' <<<"$json")" == false ]] && push=0
