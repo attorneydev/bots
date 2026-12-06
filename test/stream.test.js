@@ -63,7 +63,7 @@ test('truncated last line without newline', () => {
 
 test('outcome', () => {
   const r = (o) => ({ type: 'result', subtype: 'success', isError: false, text: 't', numTurns: 1, costUsd: 0, sessionId: 's', ...o });
-  assert.deepEqual(outcome([{ type: 'text', text: 'x' }]), { status: 'interrupted', result: null, authFailed: false });
+  assert.deepEqual(outcome([{ type: 'text', text: 'x' }]), { status: 'interrupted', result: null, authFailed: false, limited: false });
   assert.equal(outcome([r({ subtype: 'error_during_execution', isError: true, numTurns: 0 })]).status, 'gone');
   assert.equal(outcome([r({ isError: true, numTurns: 3 })]).status, 'error');
   const o = outcome([r({ text: 'old' }), r({ text: 'answer' })]);
@@ -86,4 +86,16 @@ test('the fixture result text alone is detected; an error line without content i
   const text = parseAll(fs.readFileSync(new URL('./fixtures/auth-fail.jsonl', import.meta.url), 'utf8')).findLast(e => e.type === 'result').text;
   assert.equal(outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: true, result: text }))).authFailed, true);
   assert.deepEqual(parseAll(L({ type: 'assistant', error: 'authentication_failed' })), [{ type: 'api_error', error: 'authentication_failed' }]);
+});
+
+test('limit fixture, auth failure and normal error', () => {
+  const lim = outcome(parseAll(fs.readFileSync(new URL('./fixtures/limit.jsonl', import.meta.url), 'utf8')));
+  assert.equal(lim.limited, true);
+  assert.equal(lim.authFailed, false);
+  assert.equal(lim.status, 'error');
+  const auth = outcome(parseAll(fs.readFileSync(new URL('./fixtures/auth-fail.jsonl', import.meta.url), 'utf8')));
+  assert.equal(auth.limited, false);
+  assert.equal(outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: true, result: 'Tool failed: HTTP 500' }))).limited, false);
+  assert.equal(outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: true, result: 'Rate limit hit' }))).limited, true);
+  assert.equal(outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: false, result: 'usage limit docs' }))).limited, false);
 });

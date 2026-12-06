@@ -117,3 +117,17 @@ test('refusal reports breaker and queue_full without recording', () => {
   for (let i = 0; i < 6; i++) q.enqueue(`b${i}`, b); // 1 running + 5 waiting
   assert.equal(q.refusal(b), 'queue_full');
 });
+
+test('canStart holds everything (priority too) until kick', () => {
+  let ok = false;
+  const started = [];
+  const q = createQueue({ maxParallel: 2, start: (r) => started.push(r), canStart: () => ok });
+  q.enqueue('a1', bot('a'));
+  q.enqueue('p1', bot('p', { priority: true }));
+  assert.deepEqual(started, []);
+  q.kick();
+  assert.deepEqual(started, []);
+  ok = true;
+  q.kick();
+  assert.deepEqual(started, ['a1', 'p1']);
+});
