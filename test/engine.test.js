@@ -290,6 +290,31 @@ test('notify never throws and notifications are listed newest first', () => {
   assert.doesNotThrow(() => t.engine.notify('alpha', 'lost'));
 });
 
+test('engine.on fires for notify and finish, unsubscribes, and a throwing listener goes to onError', async () => {
+  const t = mk();
+  const seen = [];
+  const off = t.engine.on('notify', n => seen.push(['notify', n.bot, n.text]));
+  t.engine.on('notify', () => { throw new Error('boom'); });
+  t.engine.notify('alpha', 'one');
+  assert.deepEqual(seen, [['notify', 'alpha', 'one']]);
+  off();
+  t.engine.notify('alpha', 'two');
+  assert.equal(seen.length, 1);
+  assert.deepEqual(t.engine.notices(), []);
+  assert.equal(t.engine.botDef('alpha').name, 'alpha');
+  assert.equal(t.engine.botDef('nope'), null);
+  const fin = [];
+  t.engine.on('finish', r => fin.push(r));
+  const a = t.engine.submit('alpha', { trigger: 'chat', prompt: 'hi' });
+  await until(() => t.started.length === 1);
+  await t.finish(0);
+  await until(() => fin.length === 1);
+  assert.equal(fin[0].id, a.run.id);
+  assert.equal(fin[0].status, 'done');
+  assert.ok(!('unit' in fin[0]));
+  await t.idleDone();
+});
+
 test('reload tolerates a missing home dir', () => {
   const t = mk();
   fs.rmSync(path.join(t.tmp, 'home'), { recursive: true });

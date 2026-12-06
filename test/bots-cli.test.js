@@ -1,0 +1,55 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+
+const BIN = path.resolve('opt/bin/bots');
+
+// Runs the CLI against a temp unix socket; resolves { req, code, out } (req = parsed request line, null if none arrived).
+async function run(argv) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bots-cli-'));
+  const sock = path.join(dir, 's.sock');
+  let line = null;
+  const srv = net.createServer(c => {
+    let b = '';
+    c.on('data', d => { b += d; if (b.includes('\n')) { line = b.split('\n')[0]; c.end('{"ok":true}\n'); } });
+  });
+  await new Promise(r => srv.listen(sock, r));
+  const p = spawn(BIN, argv, { env: { PATH: process.env.PATH, BOTS_SOCK: sock } });
+  let out = '';
+  p.stdout.on('data', d => { out += d; });
+  p.stderr.on('data', d => { out += d; });
+  const code = await new Promise(r => p.on('close', r));
+  srv.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { req: line && JSON.parse(line), code, out: out.trim() };
+}
+
+test('secret-run sends the id as arg and flags as data', async () => {
+  const r = await run(['secret-run', 'gh', '--api-key', 'abc', '--user', 'bob']);
+  assert.deepEqual(r.req, { cmd: 'secret-run', args: ['gh'], data: { 'api-key': 'abc', user: 'bob' } });
+  assert.equal(r.code, 0);
+  assert.equal(r.out, '{"ok":true}');
+  assert.deepEqual((await run(['secret-run', 'gh'])).req, { cmd: 'secret-run', args: ['gh'], data: {} });
+});
+
+test('secret-run rejects bad flag names without contacting the socket', async () => {
+  for (const argv of [['secret-run', 'gh', '--Bad', 'x'], ['secret-run', 'gh', '-x', 'y'], ['secret-run', 'gh', '--k'], ['secret-run']]) {
+    const r = await run(argv);
+    assert.equal(r.req, null, argv.join(' '));
+    assert.equal(r.code, 2);
+  }
+});
+
+test('night list and night COMMAND', async () => {
+  assert.deepEqual((await run(['night', 'list'])).req, { cmd: 'night', args: ['list'], data: {} });
+  assert.deepEqual((await run(['night', 'ffmpeg', '-i', 'a.mp4', 'b.mp4'])).req, { cmd: 'night', args: ['add'], data: { command: 'ffmpeg -i a.mp4 b.mp4' } });
+  assert.equal((await run(['night'])).req, null);
+});
+
+test('existing commands unchanged', async () => {
+  assert.deepEqual((await run(['notify', 'hi', 'there'])).req, { cmd: 'notify', args: [], data: { text: 'hi there' } });
+});

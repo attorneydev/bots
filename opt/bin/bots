@@ -7,7 +7,10 @@ const USAGE = `usage:
   bots schedule add --freq daily|weekly|monthly --time HH:MM [--day N] --prompt TEXT
   bots schedule update ID [--freq F] [--time HH:MM] [--day N] [--prompt TEXT]
   bots schedule remove ID
-  bots notify TEXT`;
+  bots notify TEXT
+  bots secret-run ID [--name VALUE ...]
+  bots night list
+  bots night COMMAND...`;
 const die = msg => { console.error(msg); process.exit(2); };
 
 function flags(list) {
@@ -20,6 +23,16 @@ function flags(list) {
   return data;
 }
 
+function secretFlags(list) {
+  const data = {};
+  for (let i = 0; i < list.length; i += 2) {
+    const m = /^--([a-z][a-z0-9-]*)$/.exec(list[i]);
+    if (!m || list[i + 1] === undefined) die(USAGE);
+    data[m[1]] = list[i + 1];
+  }
+  return data;
+}
+
 const [cmd, ...rest] = process.argv.slice(2);
 let req;
 if (cmd === 'schedule' && rest[0] === 'list' && rest.length === 1) req = { cmd, args: ['list'], data: {} };
@@ -27,13 +40,16 @@ else if (cmd === 'schedule' && rest[0] === 'add') req = { cmd, args: ['add'], da
 else if (cmd === 'schedule' && rest[0] === 'update' && rest[1]) req = { cmd, args: ['update', rest[1]], data: flags(rest.slice(2)) };
 else if (cmd === 'schedule' && rest[0] === 'remove' && rest[1] && rest.length === 2) req = { cmd, args: ['remove', rest[1]], data: {} };
 else if (cmd === 'notify' && rest.length >= 1) req = { cmd, args: [], data: { text: rest.join(' ') } };
+else if (cmd === 'secret-run' && rest[0]) req = { cmd, args: [rest[0]], data: secretFlags(rest.slice(1)) };
+else if (cmd === 'night' && rest[0] === 'list' && rest.length === 1) req = { cmd, args: ['list'], data: {} };
+else if (cmd === 'night' && rest.length >= 1) req = { cmd, args: ['add'], data: { command: rest.join(' ') } };
 else die(USAGE);
 
 const sock = process.env.BOTS_SOCK;
 if (!sock) die('BOTS_SOCK is not set');
 let buf = '';
 const c = net.connect(sock);
-c.setTimeout(10000, () => { console.error('timeout'); process.exit(1); });
+c.setTimeout(cmd === 'secret-run' ? 130000 : 10000, () => { console.error('timeout'); process.exit(1); });
 c.on('error', e => { console.error(`cannot reach the platform: ${e.message}`); process.exit(1); });
 c.on('connect', () => c.write(JSON.stringify(req) + '\n'));
 c.on('data', d => { buf += d; });

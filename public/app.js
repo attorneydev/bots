@@ -1,19 +1,8 @@
 import { renderMarkdown } from './md.js';
+import { $, el, api, enc, when, hooks, nav } from './core.js';
 
-const $ = id => document.getElementById(id);
-const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const when = iso => iso ? new Date(iso).toLocaleString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
-const enc = encodeURIComponent;
 const STATUS = { queued: 'sırada', running: 'çalışıyor…', done: 'bitti', error: 'hata', stopped: 'durduruldu', interrupted: 'yarıda kaldı', gone: 'oturum yok' };
 const REASON = { unknown_bot: 'Bot bulunamadı', paused: 'Duraklatıldı', queue_full: 'Kuyruk dolu', breaker: 'Bot geçici olarak durduruldu (saatlik çalışma sınırı doldu)', bad_reply: 'Yanıtlanan mesaj geçersiz' };
-
-// POST (any body incl. {}) when `body` is given, else GET.
-async function api(path, body) {
-  const r = await fetch('/api' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || 'HTTP ' + r.status);
-  return data;
-}
 
 let state = null, cur = null, replyTo = null, es = null, chatTimer = null;
 
@@ -33,6 +22,7 @@ function renderList() {
   const list = $('list'); list.replaceChildren();
   $('all').textContent = state.paused ? 'Hepsini başlat' : 'Hepsini durdur';
   for (const e of state.errors || []) list.append(el('div', 'banner', e.name + ': ' + e.error));
+  for (const n of state.notices || []) list.append(el('div', 'banner', n));
   if (!state.bots.length) list.append(el('div', 'empty', 'Henüz bot yok'));
   for (const b of state.bots) {
     const c = el('div', 'card'), body = el('div', 'body');
@@ -112,6 +102,7 @@ function renderChat(d) {
       if (run.resultText) { const t = el('div'); t.innerHTML = renderMarkdown(run.resultText); b.append(t); }
       if (run.error) b.append(el('div', 'line err', run.error));
       b.append(meta(run));
+      for (const fn of hooks.botMessage) { try { fn(run, b); } catch (e) { console.error(e); } }
     }
     box.append(b);
   }
@@ -128,6 +119,7 @@ function openChat(name) {
   loadChat();
   clearInterval(chatTimer); chatTimer = setInterval(() => { if (cur && !es && !document.hidden) loadChat(); }, 10000);
 }
+nav.openChat = openChat;
 $('back').onclick = () => { cur = null; closeStream(); clearInterval(chatTimer); $('chat').classList.remove('open'); loadList(); };
 
 $('send').onclick = async () => {
@@ -162,5 +154,14 @@ async function openRun(run) {
 }
 $('rback').onclick = () => $('run').classList.remove('open');
 
+// #bot=<name> opens that bot's chat (links from push notifications)
+function openFromHash() {
+  const m = /^#bot=(.+)$/.exec(location.hash);
+  if (!m) return;
+  try { openChat(decodeURIComponent(m[1])); } catch { /* bad escape */ }
+}
+addEventListener('hashchange', openFromHash);
+
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 loadList();
+openFromHash();

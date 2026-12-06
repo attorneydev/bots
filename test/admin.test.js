@@ -29,6 +29,7 @@ test('installSteps argv', () => {
     ['install', '-d', '-o', 'root', '-g', 'root', '-m', '755', '/o/rel-20261205', '/o/rel-20261205/bin'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/claude-wrap.sh', '/o/rel-20261205/claude-wrap.sh'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/guard.mjs', '/o/rel-20261205/guard.mjs'],
+    ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/secret-wrap.sh', '/o/rel-20261205/secret-wrap.sh'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/bin/bots', '/o/rel-20261205/bin/bots'],
     ['ln', '-sfn', 'rel-20261205', '/o/current.tmp'],
     ['mv', '-T', '/o/current.tmp', '/o/current'],
@@ -88,13 +89,15 @@ test('purge steps stay inside allowed paths', () => {
 
 test('purgeLocal removes ctl, trash, schedules; refuses non-trashed existing home', () => {
   const home = tmp(), data = tmp();
-  const c = { ...cfg, home, data, ctlDir: path.join(data, '_ctl'), serverDir: path.join(data, '_server') };
+  const c = { ...cfg, home, data, secrets: path.join(data, 'sec'), ctlDir: path.join(data, '_ctl'), serverDir: path.join(data, '_server') };
   fs.mkdirSync(path.join(c.ctlDir, 'a1'), { recursive: true });
   fs.mkdirSync(path.join(home, '_trash', 'a1'), { recursive: true });
   fs.mkdirSync(path.join(c.serverDir, 'schedules'), { recursive: true });
   fs.mkdirSync(path.join(c.serverDir, 'runs', 'a1'), { recursive: true });
   fs.writeFileSync(path.join(c.serverDir, 'schedules', 'a1.json'), '[]');
+  fs.mkdirSync(path.join(c.secrets, 'a1'), { recursive: true });
   purgeLocal(c, 'a1');
+  assert.ok(!fs.existsSync(path.join(c.secrets, 'a1')));
   assert.ok(!fs.existsSync(path.join(c.ctlDir, 'a1')));
   assert.ok(!fs.existsSync(path.join(home, '_trash', 'a1')));
   assert.ok(!fs.existsSync(path.join(c.serverDir, 'schedules', 'a1.json')));

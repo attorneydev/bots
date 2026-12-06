@@ -209,3 +209,46 @@ test('close() resolves promptly with a held connection', async () => {
   await srv.close();
   assert.ok(Date.now() - t0 < 1000);
 });
+
+test('ctx.commands: called with (bot, args, data), may be async; rejection becomes internal error', async () => {
+  const calls = [];
+  const ctx = { ...mkCtx(), commands: {
+    echo: async (bot, args, data) => { calls.push([bot, args, data]); return { ok: true, n: 1 }; },
+    bad: async () => { throw new Error('boom detail'); },
+  } };
+  const r = handleCtl('a', { cmd: 'echo', args: ['x'], data: { k: 1 } }, ctx);
+  assert.ok(r instanceof Promise);
+  assert.deepEqual(await r, { ok: true, n: 1 });
+  assert.deepEqual(calls, [['a', ['x'], { k: 1 }]]);
+  assert.deepEqual(handleCtl('a', { cmd: 'constructor', args: [], data: {} }, ctx), { ok: false, error: 'unknown command' });
+  const t = tmpCtl(['a']);
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: (bot, req) => handleCtl(bot, req, ctx) });
+  await srv.ready();
+  try {
+    const out = await new Promise(resolve => {
+      const c = net.connect(t.sock('a'));
+      let b = '';
+      c.on('connect', () => c.write(JSON.stringify({ cmd: 'bad' }) + '\n'));
+      c.on('data', d => { b += d; });
+      c.on('end', () => resolve(JSON.parse(b)));
+    });
+    assert.deepEqual(out, { ok: false, error: 'internal error' });
+  } finally { await srv.close(); }
+});
+
+test('a slow handler is not cut by the request-line deadline', async () => {
+  const t = tmpCtl(['a']);
+  const srv = createCtlServer({ cfg: t.cfg, names: ['a'], handle: () => new Promise(r => setTimeout(() => r({ ok: true, slow: true }), 600)), timeoutMs: 200 });
+  await srv.ready();
+  try {
+    const out = await new Promise((resolve, reject) => {
+      const c = net.connect(t.sock('a'));
+      let b = '';
+      c.on('connect', () => c.write('{"cmd":"x"}\n'));
+      c.on('data', d => { b += d; });
+      c.on('close', () => resolve(b));
+      c.on('error', reject);
+    });
+    assert.deepEqual(JSON.parse(out), { ok: true, slow: true });
+  } finally { await srv.close(); }
+});

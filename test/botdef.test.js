@@ -17,6 +17,16 @@ test('parseBot defaults', () => {
   assert.equal(b.priority, false);
 });
 
+test('parseBot accepts draft preset and commands, defaults commands to []', () => {
+  assert.equal(parseBot('news', { description: 'x', preset: 'draft' }).preset, 'draft');
+  assert.deepEqual(parseBot('news', { description: 'x' }).commands, []);
+  assert.deepEqual(parseBot('news', { description: 'x', commands: ['ab', 'daily-report'] }).commands, ['ab', 'daily-report']);
+  for (const commands of [['A'], ['a'], ['a-'], ['1a'], 'x', Array(21).fill('ab'), [5]]) {
+    assert.throws(() => parseBot('news', { description: 'x', commands }), e => e instanceof BotDefError && e.field === 'commands');
+  }
+  assert.equal(parseBot('news', { description: 'x', commands: Array(20).fill('ab') }).commands.length, 20);
+});
+
 test('parseBot rejects', () => {
   const ok = { description: 'x' };
   const bad = [

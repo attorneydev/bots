@@ -38,3 +38,21 @@ test('entrypoint guard works through a symlink (main runs, not a silent exit 0)'
   assert.equal(r.status, 1);
   assert.match(r.stderr, /PORT must be/);
 });
+
+test('features: built after the engine, ctl merged, start/close called, default features boot', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bots-feat-'));
+  const cfg = loadConfig({ BOTS_DATA: path.join(tmp, 'data'), BOTS_HOME: path.join(tmp, 'home'), PORT: '0' });
+  const log = [];
+  const fake = { names: () => [], start: async () => { log.push('engine.start'); }, close() { log.push('engine.close'); }, ctlContext: () => ({}) };
+  const feat = args => {
+    assert.ok(args.engine === fake && args.cfg === cfg && typeof args.exec === 'function' && typeof args.now === 'function');
+    return { name: 'x', ctl: { hi: () => ({ ok: true }) }, start: async () => { log.push('start'); }, close: () => { log.push('close'); } };
+  };
+  const s = await startServer({ cfg, createEngine: () => fake, features: [feat] });
+  assert.deepEqual(log, ['engine.start', 'start']);
+  await s.stop();
+  assert.deepEqual(log, ['engine.start', 'start', 'engine.close', 'close']);
+  const s2 = await startServer({ cfg, createEngine: () => fake }); // DEFAULT_FEATURES stubs
+  await s2.stop();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
