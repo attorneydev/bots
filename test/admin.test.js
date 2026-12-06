@@ -67,6 +67,7 @@ test('trash/restore', () => {
   fs.mkdirSync(path.join(home, 'a1'));
   trashLocal(c, 'a1');
   assert.ok(fs.existsSync(path.join(home, '_trash', 'a1')));
+  assert.ok(Number.isFinite(Date.parse(fs.readFileSync(path.join(home, '_trash', 'a1', '.trashed-at'), 'utf8'))));
   fs.mkdirSync(path.join(home, 'a1'));
   assert.throws(() => restoreLocal(c, 'a1'), /exists/);
   fs.rmdirSync(path.join(home, 'a1'));
