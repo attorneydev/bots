@@ -6,7 +6,9 @@ import path from 'node:path';
 import { createVault, createVaultFeature } from '../lib/vault.js';
 
 function setup() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-'));
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-'));
+  const root = path.join(parent, 'vault');
+  fs.mkdirSync(root);
   const cfg = { secrets: root };
   const f = createVaultFeature({ cfg, engine: { names: () => ['alpha'] } });
   const call = async (method, seg, body = {}) => {
@@ -15,13 +17,15 @@ function setup() {
     try { out.handled = await f.route(ctx); } catch (e) { out.code = e.status; out.error = e.message; }
     return out;
   };
-  return { cfg, root, call };
+  return { cfg, root, parent, call };
 }
 const VAL = 'sup3r-s3cret-value';
 
 test('write then list: name present, value nowhere, mode 600/700, replace keeps one file', async () => {
   const { root, call } = setup();
-  assert.equal((await call('POST', ['secrets'], { scope: 'alpha', name: 'api-key', value: VAL })).code, 200);
+  const w = await call('POST', ['secrets'], { scope: 'alpha', name: 'api-key', value: VAL });
+  assert.equal(w.code, 200);
+  assert.deepEqual(w.data, { ok: true });
   await call('POST', ['secrets'], { scope: 'alpha', name: 'api-key', value: VAL + '2' });
   const r = await call('GET', ['secrets']);
   assert.equal(r.data.bots.alpha.length, 1);
@@ -55,12 +59,18 @@ test('delete, and claude-token cannot be deleted but can be replaced', async () 
   assert.equal((await call('POST', ['secrets', 'delete'], { scope: 'alpha', name: 'tmp' })).code, 404);
 });
 
-test('bad scope, name and value are 400 and the value is not echoed', async () => {
-  const { call } = setup();
+test('bad scope, name and value are 400, nothing is written outside the vault, value not echoed', async () => {
+  const { root, parent, call } = setup();
   const bad = [
     { scope: 'nobody', name: 'ok-name', value: VAL },
+    { scope: '../x', name: 'ok-name', value: VAL },
+    { scope: '_shared/..', name: 'ok-name', value: VAL },
+    { scope: 'alpha/..', name: 'ok-name', value: VAL },
+    { scope: ['alpha'], name: 'ok-name', value: VAL },
     { scope: 'alpha', name: 'Bad', value: VAL },
     { scope: 'alpha', name: '../x', value: VAL },
+    { scope: 'alpha', name: 'a/b', value: VAL },
+    { scope: 'alpha', name: ['ok-name'], value: VAL },
     { scope: 'alpha', name: 'ok-name', value: 'a\0b' },
     { scope: 'alpha', name: 'ok-name', value: 'x'.repeat(8193) },
     { scope: 'alpha', name: 'ok-name', value: '' },
@@ -69,9 +79,50 @@ test('bad scope, name and value are 400 and the value is not echoed', async () =
   for (const b of bad) {
     const r = await call('POST', ['secrets'], b);
     assert.equal(r.code, 400, JSON.stringify(b).slice(0, 60));
-    assert.ok(!String(r.error).includes('sup3r'));
+    assert.ok(!JSON.stringify(r).includes('sup3r'));
   }
+  for (const b of bad.filter(b => b.value === VAL)) {
+    assert.equal((await call('POST', ['secrets', 'delete'], b)).code, 400, JSON.stringify(b).slice(0, 60));
+  }
+  assert.deepEqual(fs.readdirSync(parent), ['vault']);
+  assert.deepEqual(fs.readdirSync(root), []);
   assert.equal((await call('POST', ['secrets'], { scope: 'alpha', name: 'ok-name', value: 'x'.repeat(8192) })).code, 200);
+});
+
+test('reserved-name look-alikes cannot delete claude-token', async () => {
+  const { root, call } = setup();
+  await call('POST', ['secrets'], { scope: '_shared', name: 'claude-token', value: 'a' });
+  for (const name of ['claude-token ', './claude-token', 'claude-token/', 'Claude-token']) {
+    assert.equal((await call('POST', ['secrets', 'delete'], { scope: '_shared', name })).code, 400, name);
+  }
+  assert.ok(fs.existsSync(path.join(root, '_shared', 'claude-token')));
+});
+
+test('a failed write (rename onto a directory) leaves siblings intact, no temp file, logs only the code', async () => {
+  const { root, call } = setup();
+  const dir = path.join(root, 'alpha');
+  await call('POST', ['secrets'], { scope: 'alpha', name: 'keep', value: 'old' });
+  fs.mkdirSync(path.join(dir, 'is-dir'));
+  const logs = [];
+  const orig = console.error;
+  console.error = (...a) => logs.push(a.join(' '));
+  try {
+    // rename onto a directory fails after the temp file exists
+    assert.equal((await call('POST', ['secrets'], { scope: 'alpha', name: 'is-dir', value: VAL })).code, 500);
+  } finally { console.error = orig; }
+  assert.equal(fs.readFileSync(path.join(dir, 'keep'), 'utf8'), 'old');
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['is-dir', 'keep']);
+  assert.ok(logs.length === 1 && logs.every(l => l.startsWith('vault: write failed for alpha/') && !l.includes('sup3r')));
+});
+
+test('directories are not listed and has() is false for them; an existing wide dir is tightened', async () => {
+  const { root, cfg, call } = setup();
+  fs.mkdirSync(path.join(root, '_shared', 'a-dir'), { recursive: true });
+  fs.chmodSync(path.join(root, '_shared'), 0o755);
+  assert.deepEqual((await call('GET', ['secrets'])).data.shared, []);
+  assert.equal(createVault(cfg).has('_shared', 'a-dir'), false);
+  await call('POST', ['secrets'], { scope: '_shared', name: 'foo', value: 'x' });
+  assert.equal(fs.statSync(path.join(root, '_shared')).mode & 0o777, 0o700);
 });
 
 test('write failure is 500 with a fixed text', async () => {

@@ -2,7 +2,7 @@ import { el, api, when, menu, sheet } from './core.js';
 
 const s = sheet('secrets-sheet', 'Sırlar');
 
-async function render(msg) {
+async function render(msg, chosen = '_shared') {
   const box = el('div');
   if (msg) box.append(el('div', 'banner', msg));
   let data;
@@ -12,13 +12,17 @@ async function render(msg) {
   const form = el('div', 'card');
   const scope = el('select');
   for (const [id, label] of scopes) { const o = el('option', null, label); o.value = id; scope.append(o); }
-  const name = el('input'); name.placeholder = 'ad (ör. github-token)'; name.autocomplete = 'off';
+  scope.value = chosen;
+  const name = el('input'); name.placeholder = 'ad (ör. github-token)'; name.autocomplete = 'off'; name.autocapitalize = 'none'; name.spellcheck = false;
   const value = el('input'); value.type = 'password'; value.placeholder = 'değer'; value.autocomplete = 'off';
   const err = el('div', 'err-text');
   const save = el('button', 'pri', 'Kaydet');
   save.onclick = async () => {
+    const n = name.value.trim();
+    const exists = scopes.find(([id]) => id === scope.value)?.[2].some(i => i.name === n);
+    if (exists && !confirm(`${n} değiştirilsin mi?`)) return;
     save.disabled = true; err.textContent = '';
-    try { await api('/secrets', { scope: scope.value, name: name.value.trim(), value: value.value }); value.value = ''; render('Kaydedildi'); }
+    try { await api('/secrets', { scope: scope.value, name: n, value: value.value }); value.value = ''; render('Kaydedildi', scope.value); }
     catch (e) { err.textContent = e.message; save.disabled = false; }
   };
   form.append(scope, name, value, save, err, el('div', 'hint', 'Değer kaydedildikten sonra bir daha gösterilmez.'));
@@ -36,9 +40,10 @@ async function render(msg) {
       const rm = el('button', 'danger', 'Sil');
       rm.onclick = async () => {
         if (!confirm(`${it.name} silinsin mi?`)) return;
-        try { await api('/secrets/delete', { scope: id, name: it.name }); render('Silindi'); } catch (e) { render(e.message); }
+        try { await api('/secrets/delete', { scope: id, name: it.name }); render('Silindi', id); } catch (e) { render(e.message, id); }
       };
-      row.append(t, ch, rm);
+      row.append(t, ch);
+      if (!(id === '_shared' && it.name === 'claude-token')) row.append(rm);
       card.append(row);
     }
     box.append(card);
