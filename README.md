@@ -116,6 +116,16 @@ shell, with the secrets passed as systemd credentials. systemd's variable expans
 reaches the program literally. stdout and stderr are cut to 64 KB each and any secret value of 8
 or more characters in them is replaced with `[redacted]`. Limits: 30 calls per bot per hour; one `secret-run` per bot at a time and 4 on the machine (otherwise the reply is `busy`, which does not count against the hourly limit).
 
+### Bundled data tools
+
+Two read-only tools are installed with each release at `<BOTS_OPT>/current/tools/` and are meant to be wired up through `secret-run`;
+ready-made entries are in `examples/commands.json` (copy what you need into `_commands.json`).
+
+- `asc.mjs` (App Store Connect): `apps`, `keywords --app`, `ranks --app --locale --country` (public iTunes Search ranks per keyword, rate limited, needs `timeoutSec` 120), `sales --date` (daily downloads, updates, in-app units, proceeds per currency). Vault entries: `asc-key-id`, `asc-issuer-id`, `asc-private-key` (the `.p8` may be pasted on one line), and `asc-vendor-number` for `sales` (all `shared:`).
+- `mixpanel.mjs`: `events --project`, `count --project --event --from --to [--type unique|general]` (daily counts, at most 92 days; `--region eu|us|in`, default `eu`). Vault entries: `mixpanel-user`, `mixpanel-secret` (a service account; `shared:`).
+
+Both print one JSON document; on an API error they print `{ error, status, detail }` and exit 1.
+
 ### Creating and removing bots in the app
 
 `POST /api/bots` creates a bot without the shell; in the app the builder's draft card calls it (see below). Body: name,

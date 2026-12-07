@@ -27,11 +27,13 @@ test('initSteps argv', () => {
 
 test('installSteps argv', () => {
   assert.deepEqual(installSteps(cfg, '/src', '20261205'), [
-    ['install', '-d', '-o', 'root', '-g', 'root', '-m', '755', '/o/rel-20261205', '/o/rel-20261205/bin'],
+    ['install', '-d', '-o', 'root', '-g', 'root', '-m', '755', '/o/rel-20261205', '/o/rel-20261205/bin', '/o/rel-20261205/tools'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/claude-wrap.sh', '/o/rel-20261205/claude-wrap.sh'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/guard.mjs', '/o/rel-20261205/guard.mjs'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/secret-wrap.sh', '/o/rel-20261205/secret-wrap.sh'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/bin/bots', '/o/rel-20261205/bin/bots'],
+    ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/tools/asc.mjs', '/o/rel-20261205/tools/asc.mjs'],
+    ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/tools/mixpanel.mjs', '/o/rel-20261205/tools/mixpanel.mjs'],
     ['ln', '-sfn', 'rel-20261205', '/o/current.tmp'],
     ['mv', '-T', '/o/current.tmp', '/o/current'],
   ]);
