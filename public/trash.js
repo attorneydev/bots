@@ -20,9 +20,8 @@ function card(name, sub, buttons) {
   const c = el('div', 'card');
   const body = el('div', 'body');
   body.append(el('div', 'name', name), el('div', 'sub', sub));
-  const actions = el('div', 'actions');
-  actions.append(...buttons);
-  c.append(body, actions);
+  c.append(body);
+  if (buttons.length) { const actions = el('div', 'actions'); actions.append(...buttons); c.append(actions); }
   return c;
 }
 

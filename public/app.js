@@ -23,7 +23,7 @@ function dayLabel(iso) {
 }
 const stat = (cls, text, dot) => { const s = el('div', 'stat ' + cls); if (dot) s.append(el('i', 'dot ' + dot)); s.append(text); return s; };
 
-// Status line of a bot row: running > error/limit > paused > next scheduled run.
+// Status line of a bot row: running > queued > error/limit (paused is a prefix) > paused > next scheduled run.
 function statusLine(b) {
   const last = b.lastRun?.status;
   if (b.status === 'running') return stat('run', 'çalışıyor', 'pulse');
@@ -134,7 +134,7 @@ function renderChat(d) {
     : [d.bot.status === 'paused' ? 'duraklatıldı' : 'boşta' + (d.bot.nextRun ? ' · sonraki: ' + when(d.bot.nextRun) : '')]));
   $('pause').checked = d.bot.status === 'paused'; // always: resets the switch after a failed toggle
   $('pause').disabled = !!state?.paused; // global pause-all: lift it with the main button
-  const sig = JSON.stringify([d.bot.name, d.runs.map(r => [r.id, r.status])]);
+  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status])]);
   if (sig === lastSig) return;
   lastSig = sig;
   const box = $('msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -200,7 +200,7 @@ $('send').onclick = async () => {
   try {
     await api(`/bots/${enc(cur)}/messages`, body);
     $('text').value = ''; grow(); $('newses').checked = false; replyTo = null; showChip();
-    forceEnd = true; await loadChat();
+    forceEnd = true; try { await loadChat(); } finally { forceEnd = false; }
   } catch (e) { $('cerr').textContent = 'Hata: ' + (REASON[e.message] || e.message); }
   $('send').disabled = false;
 };
