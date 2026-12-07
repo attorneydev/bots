@@ -116,6 +116,20 @@ shell, with the secrets passed as systemd credentials. systemd's variable expans
 reaches the program literally. stdout and stderr are cut to 64 KB each and any secret value of 8
 or more characters in them is replaced with `[redacted]`. Limits: 30 calls per bot per hour; one `secret-run` per bot at a time and 4 on the machine (otherwise the reply is `busy`, which does not count against the hourly limit).
 
+### Bundled data tools
+
+Two read-only tools are installed with each release at `<BOTS_OPT>/current/tools/` and are meant to be wired up through `secret-run`;
+ready-made entries are in `examples/commands.json` (copy what you need into `_commands.json`).
+
+- `asc.mjs` (App Store Connect): `apps`, `keywords --app`, `ranks --app --locale --country` (public iTunes Search ranks per keyword, rate limited, needs `timeoutSec` 120), `sales --date` (daily downloads, updates, in-app units, proceeds per currency). Vault entries: `asc-key-id`, `asc-issuer-id`, `asc-private-key` (the `.p8` may be pasted on one line), and `asc-vendor-number` for `sales` (all `shared:`).
+- `mixpanel.mjs`: `events --project`, `count --project --event --from --to [--type unique|general]` (daily counts, at most 92 days; `--region eu|us|in`, default `eu`). Vault entries: `mixpanel-user`, `mixpanel-secret` (a service account; `shared:`).
+
+Both print one JSON document; on an API error, an unexpected response or a result that cannot be trusted they print `{ error, status, detail }` and exit 1. A bad or unknown argument or a missing vault entry exits 2 with one line on stderr. Every request has a timeout (10 s iTunes, 20 s Apple and Mixpanel).
+
+- `ranks` ranks at most as many keywords as fit in about 105 s (lookups start 3 s apart; the iTunes Search API allows about 20 a minute). Pass `--skip <n>` (required in the example command, `0` for the first call): the output carries `next`, the skip value for the remaining keywords, or `null` when all are done; `skipped` lists them. A locale the app does not have exits 1 and lists the available ones.
+- `sales`: proceeds of a row are `Units x |Developer Proceeds|` (a refund subtracts). In-app rows whose app has no row that day become one `{ kind: 'iap', parentSku, iapUnits, proceeds }` entry per parent SKU. A 404 with "no sales" gives `available: true` with empty `apps`; any other 404 gives `available: false` and `detail` (usually: not published yet).
+- `count` with `--type unique` has `total: null` and `dailySum`: daily uniques are not additive, so do not read the sum as unique users in the range. `events` lists at most the 255 most common events of the last 31 days.
+
 ### Creating and removing bots in the app
 
 `POST /api/bots` creates a bot without the shell; in the app the builder's draft card calls it (see below). Body: name,

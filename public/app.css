@@ -55,16 +55,16 @@ input::placeholder, textarea::placeholder { color:var(--faint); }
 /* home */
 .top { display:flex; align-items:center; justify-content:space-between; padding:14px 8px 4px 20px; }
 h1 { font:600 30px var(--head); letter-spacing:-.02em; margin:0; }
-.statusrow { display:flex; align-items:center; gap:8px; padding:4px 16px 8px; }
-#mon { min-height:44px; display:flex; align-items:center; min-width:0; overflow:hidden; }
+.statusrow { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:4px 16px 8px; }
+#mon { min-height:44px; display:flex; align-items:center; max-width:100%; }
 #all { margin-left:auto; }
-.mon { position:relative; display:flex; flex-direction:column; justify-content:center; gap:4px; min-height:32px; padding:0 12px; border-radius:16px; cursor:pointer;
+.mon { position:relative; display:flex; flex-direction:column; justify-content:center; gap:4px; min-height:32px; padding:0 9px; border-radius:16px; cursor:pointer;
        background:var(--surface); border:1px solid var(--line2); font-size:12.5px; color:var(--mut); font-variant-numeric:tabular-nums; }
 .mon::after { content:""; position:absolute; inset:-6px 0; }
-.mon .l1 { display:flex; align-items:center; gap:8px; white-space:nowrap; min-height:30px; }
+.mon .l1 { display:flex; align-items:center; gap:6px; white-space:nowrap; min-height:30px; }
 .mon .l2 { padding-bottom:6px; }
 .mon b { color:var(--fg); font-weight:500; }
-.mon span { display:flex; align-items:center; gap:6px; }
+.mon span { display:flex; align-items:center; gap:3px; }
 .dot { width:7px; height:7px; border-radius:50%; background:var(--run); flex:none; }
 .dot.pulse { animation:pulse 1.8s infinite; }
 #pausedbar { margin-bottom:10px; width:calc(100% - 32px); }
@@ -104,8 +104,8 @@ h1 { font:600 30px var(--head); letter-spacing:-.02em; margin:0; }
 .title { flex:1; min-width:0; }
 .who { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
 .who b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.who .stat { font-size:12.5px; white-space:nowrap; overflow:hidden; min-width:0; }
-.who .stat.mut { display:block; text-overflow:ellipsis; }
+.who .stat { font-size:12.5px; white-space:nowrap; min-width:0; }
+.who .stat.mut { display:block; overflow:hidden; text-overflow:ellipsis; }
 h2 { font-size:12px; font-weight:600; color:var(--mut); margin:22px 0 8px; text-transform:none; }
 .card { background:var(--surface); border:1px solid var(--line2); border-radius:20px; padding:16px; margin-bottom:12px; display:flex; flex-direction:column; gap:10px; }
 .card .name { font-size:16px; }
