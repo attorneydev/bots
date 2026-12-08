@@ -92,3 +92,21 @@ test('sandboxProps pins the isolation props and their order', () => {
     'ProtectProc=invisible', ...IP_PROPS,
   ]);
 });
+
+test('sre argv runs as the server user without sandbox props; ops is unchanged', () => {
+  const sre = parseBot('oncall', { description: 'x', preset: 'sre' });
+  const a = runArgv({ bot: sre, run: { unit: 'bots-oncall-20261205080910-ab12', sessionId: 's', resume: false, files }, cfg });
+  assert.ok(a.includes(`--uid=${cfg.serverUser}`));
+  assert.ok(!a.some(x => x.startsWith('--gid')));
+  assert.equal(a[a.indexOf('--permission-mode') + 1], 'bypassPermissions');
+  for (const p of [`InaccessiblePaths=${cfg.secrets}`, `ReadOnlyPaths=${cfg.home}`, `ReadOnlyPaths=${cfg.ctlDir}`, `ReadOnlyPaths=${cfg.serverDir}`, `ReadOnlyPaths=-${cfg.serverHome}/.claude`]) assert.ok(a.includes(p), p);
+  assert.ok(a.includes(`HOME=${cfg.serverHome}`));
+  assert.ok(a.includes(`CLAUDE_CONFIG_DIR=${cfg.data}/oncall/claude`));
+  for (const p of [`ReadOnlyPaths=${cfg.opt}`, `ReadOnlyPaths=${cfg.appDir}`]) assert.ok(a.includes(p), p);
+  assert.ok(!a.some(x => x.startsWith('UMask') || x.startsWith('CLAUDE_CODE_SUBPROCESS_ENV_SCRUB')) && a.includes('BOTS_TOKEN_FD=1'));
+  assert.ok(!a.includes('NoNewPrivileges=yes') &&!a.includes('ProtectHome=yes') && !a.some(x => x.startsWith('IPAddressDeny')));
+  const ops = runArgv({ bot: parseBot('o1', { description: 'x', preset: 'ops' }), run: { unit: 'bots-o1-20261205080910-ab12', sessionId: 's', resume: false, files }, cfg });
+  assert.ok(ops.includes('--uid=bot-o1') && ops.includes('NoNewPrivileges=yes') && ops.includes('IPAddressDeny=::/0'));
+  assert.equal(ops[ops.indexOf('--permission-mode') + 1], 'dontAsk');
+  assert.ok(ops.includes('CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1') && !ops.some(x => x.startsWith('BOTS_TOKEN_FD')));
+});

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadConfig } from '../lib/config.js';
 import {
-  initSteps, initLocal, installSteps, claudeUpdateSteps, newestVersion, createSteps, createLocal,
+  sreRemoveRefusal, sreCreateRefusal, initSteps, initLocal, installSteps, claudeUpdateSteps, newestVersion, createSteps, createLocal,
   trashSteps, trashLocal, restoreLocal, purgeSteps, purgeFindStep, purgeUserdelStep, purgeLocal, purgeMode, buildDef,
 } from '../lib/admin.js';
 
@@ -34,6 +34,7 @@ test('installSteps argv', () => {
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/bin/bots', '/o/rel-20261205/bin/bots'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/tools/asc.mjs', '/o/rel-20261205/tools/asc.mjs'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/tools/mixpanel.mjs', '/o/rel-20261205/tools/mixpanel.mjs'],
+    ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/tools/gcp-alerts', '/o/rel-20261205/tools/gcp-alerts'],
     ['ln', '-sfn', 'rel-20261205', '/o/current.tmp'],
     ['mv', '-T', '/o/current.tmp', '/o/current'],
   ]);
@@ -172,4 +173,30 @@ test('purgeMode refuses a live bot even if a stale _trash copy exists', () => {
   fs.mkdirSync(path.join(home, '_trash', 'a1'), { recursive: true });
   fs.mkdirSync(path.join(home, 'a1'));
   assert.throws(() => purgeMode({ ...cfg, home }, 'a1', '/nonexistent'), /not trashed/);
+});
+
+test('createSteps for sre: no useradd, dirs owned by the server user', () => {
+  const s = createSteps(cfg, 'oncall', 'sre');
+  assert.ok(!s.some(x => x[0] === 'useradd'));
+  assert.deepEqual(s.map(x => x.slice(0, 8).join(' ')), [700, 700, 700, 2710].map(m => `install -d -o ${U} -g ${U} -m ${m}`));
+  assert.equal(s[3].at(-1), '/d/_ctl/oncall');
+  assert.equal(createSteps(cfg, 'my-bot')[0][0], 'useradd');
+});
+
+test('sre guards: removal refused for sre definitions, create refused over existing state', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sreg-'));
+  const c = { ...cfg, home: path.join(root, 'h'), data: path.join(root, 'd') };
+  fs.mkdirSync(path.join(c.home, 'oncall'), { recursive: true });
+  fs.writeFileSync(path.join(c.home, 'oncall', 'bot.json'), JSON.stringify({ description: 'd', preset: 'sre' }));
+  fs.mkdirSync(path.join(c.home, 'other'));
+  fs.writeFileSync(path.join(c.home, 'other', 'bot.json'), JSON.stringify({ description: 'd' }));
+  assert.equal(sreRemoveRefusal(c, 'oncall'), 'sre bots are removed by hand (see README)');
+  assert.equal(sreRemoveRefusal(c, 'other'), null);
+  assert.equal(sreRemoveRefusal(c, 'missing'), null);
+  assert.throws(() => sreRemoveRefusal(c, undefined), /invalid bot name/);
+  assert.equal(sreCreateRefusal(c, 'fresh'), null);
+  for (const p of [path.join(c.data, 'a1'), path.join(c.home, 'a2'), path.join(c.home, '_trash', 'a3')]) {
+    fs.mkdirSync(p, { recursive: true });
+    assert.match(sreCreateRefusal(c, path.basename(p)), /already exists/, p);
+  }
 });

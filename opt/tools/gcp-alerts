@@ -1,0 +1,6 @@
+#!/bin/sh
+# Lists a Google Cloud project's alert incidents, newest first, with the caller's own gcloud login.
+# The access token goes to curl on stdin: never on a command line, never on stdout.
+case "$1" in ''|*[!a-z0-9-]*) echo 'usage: gcp-alerts <project-id>' >&2; exit 2;; esac
+t=$(gcloud auth print-access-token 2>/dev/null) || { echo 'gcloud login missing' >&2; exit 1; }
+printf 'Authorization: Bearer %s\n' "$t" | exec curl -sS -m 20 -H @- "https://monitoring.googleapis.com/v3/projects/$1/alerts?pageSize=20&orderBy=open_time%20desc"

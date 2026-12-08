@@ -36,6 +36,7 @@ const sudoCapture = (argv) => {
   const r = spawnSync(cfg.sudo, argv, { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
   return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
 };
+const refuseSre = (n) => { const m = A.sreRemoveRefusal(cfg, n); if (m) die(m); };
 const local = (label, fn) => { console.log('+ (local)', label); if (!dry) fn(); };
 const hup = () => {
   if (dry) return;
@@ -85,14 +86,16 @@ try {
       break;
     }
     case 'create':
-      if (!name) die('usage: create <name> --description D [--preset research|ops]');
+      if (!name) die('usage: create <name> --description D [--preset research|ops|sre]');
       if (!description) die('--description is required');
+      if (preset === 'sre') { const m = A.sreCreateRefusal(cfg, name); if (m) die(m); }
       A.buildDef(name, { description, preset }, tpl); // validate everything before any privileged step
-      A.createSteps(cfg, name).forEach(s => sudo(s));
+      A.createSteps(cfg, name, preset).forEach(s => sudo(s));
       local(`write ${cfg.home}/${name}/bot.json and CLAUDE.md`, () => A.createLocal(cfg, name, { description, preset }, tpl));
       hup();
       break;
     case 'trash':
+      refuseSre(name);
       A.trashSteps(cfg, name).forEach(s => sudo(s));
       local(`move ${cfg.home}/${name} to _trash`, () => A.trashLocal(cfg, name));
       hup();
@@ -102,6 +105,7 @@ try {
       hup();
       break;
     case 'purge': {
+      refuseSre(name);
       if (!yes) die('purge is irreversible: add --yes');
       const mode = A.purgeMode(cfg, name, process.env.BOTS_USERDB || '/etc/passwd'); // before any sudo step
       if (mode === 'full') {

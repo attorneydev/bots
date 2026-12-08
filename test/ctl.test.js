@@ -309,3 +309,12 @@ test('a failing command is logged once per call on one line: sync throw', async 
   } finally { console.error = orig; }
   assert.deepEqual(lines, ['ctl: a sync failed: disk FAKE LINE']);
 });
+
+test('schedule add, update and remove are refused for operator-managed bots; list still works', () => {
+  const ctx = { ...mkCtx(), managed: b => b === 'oncall' };
+  for (const [args, data] of [[['add'], { freq: 'daily', time: '08:30', prompt: 'x' }], [['update', 'abc'], {}], [['remove', 'abc'], {}]]) {
+    assert.deepEqual(handleCtl('oncall', { cmd: 'schedule', args, data }, ctx), { ok: false, error: 'schedules of this bot are managed by the operator' });
+  }
+  assert.equal(handleCtl('oncall', { cmd: 'schedule', args: ['list'], data: {} }, ctx).ok, true);
+  assert.equal(add(ctx, 'other').ok, true);
+});
