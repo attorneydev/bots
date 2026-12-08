@@ -265,3 +265,18 @@ test('create: a failing local write is rolled back like a failing step', async (
   assert.ok(s.calls.some(a => a[0] === 'userdel' && a[1] === 'bot-a1'));
   assert.equal((await s.call('POST', ['bots'], body())).code, 201);
 });
+
+test('sre bots: API cannot create them or trash, restore or purge them', async () => {
+  const s = setup();
+  assert.equal((await s.call('POST', ['bots'], body({ preset: 'sre' }))).code, 400);
+  for (const [dir, n] of [[s.cfg.home, 'oncall'], [path.join(s.cfg.home, '_trash'), 'oncall2']]) {
+    fs.mkdirSync(path.join(dir, n), { recursive: true });
+    fs.writeFileSync(path.join(dir, n, 'bot.json'), JSON.stringify({ description: 'd', preset: 'sre' }));
+  }
+  const deny = { code: 403, data: { error: 'operator-managed bot' } };
+  assert.deepEqual(await s.call('POST', ['bots', 'oncall', 'trash']), deny);
+  assert.deepEqual(await s.call('POST', ['trash', 'oncall2', 'restore']), deny);
+  assert.deepEqual(await s.call('POST', ['trash', 'oncall2', 'purge'], { confirm: 'oncall2' }), deny);
+  assert.deepEqual(s.calls, []);
+  assert.ok(fs.existsSync(path.join(s.cfg.home, 'oncall')));
+});

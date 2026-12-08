@@ -63,3 +63,8 @@ test('loadBots skips non-bot dirs and reports invalid bots', () => {
   assert.equal(bots.get('ok').instructions, 'be nice');
   assert.deepEqual(errors.map(e => e.name), ['bad']);
 });
+
+test('parseBot accepts sre, still rejects unknown presets', () => {
+  assert.equal(parseBot('oncall', { description: 'x', preset: 'sre' }).preset, 'sre');
+  assert.throws(() => parseBot('oncall', { description: 'x', preset: 'root' }), /preset/);
+});

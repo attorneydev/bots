@@ -42,7 +42,7 @@ bot's instructions. Fields:
 | field | default | notes |
 |---|---|---|
 | `description` | required | 1-200 chars |
-| `preset` | `research` | `research` or `ops`; `draft` is valid but meant for `builder` only |
+| `preset` | `research` | `research` or `ops`; `draft` is valid but meant for `builder` only; `sre` is operator-only (see The SRE preset) |
 | `model` | `sonnet` | model alias or id |
 | `fallbackModel` | none | comma-separated list |
 | `effort` | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
@@ -188,6 +188,28 @@ Guardrails, not a sandbox: a determined bot with Bash may find ways around them.
 - no public surface yet: the server listens on 127.0.0.1 and checks the Host header (optionally the Tailscale user).
   Webhooks come later.
 - secrets live in a vault the bots cannot read; they only reach a command through `secret-run` (see above)
+
+### The SRE preset
+
+`sre` is the on-call site reliability bot of this machine. Unlike every other preset it is not sandboxed: it runs as the
+operator (the user the server runs as), with sudo available and Claude's `bypassPermissions` mode, so that a permission
+prompt never stops it in an incident. Its protection is guardrails, not a sandbox:
+
+- the guard hook (`guard.mjs --sre`) blocks commands that touch the network stack (ufw, tailscale, ssh and similar), destroy
+  data (volume, database, backup or disk deletes, force pushes), read secrets or tokens, change CPU power limits, or write
+  to the bots policy files. It answers `blocked by platform policy: <category>`. `sudo sh -c` and similar tricks can get
+  around patterns, so treat it as a seatbelt
+- deny rules in its policy block reading the operator's SSH keys, secrets, config and Claude settings directories, `.env`
+  files and keys, and editing the bot definitions and policy files
+- the run unit makes the vault inaccessible and mounts `BOTS_HOME`, the `_ctl` directory, the `_server` directory and the
+  operator's Claude settings read-only
+
+Create it only on the machine, with `bots-admin create <name> --preset sre --description "..."`, and edit `bot.json` and
+`CLAUDE.md` on disk. The web API refuses to create, trash, restore or purge an sre bot (403 `operator-managed bot`),
+and `bots-admin trash` and `purge` refuse it too. To remove one by hand: stop its units, delete `<BOTS_HOME>/<name>`,
+`<BOTS_DATA>/<name>` and `<BOTS_DATA>/_ctl/<name>`, then reload the server (`kill -HUP`, or restart it).
+
+For Google Cloud incidents the release also installs `tools/gcp-alerts <project-id>`: it lists a project's alert incidents (newest first, JSON) with the operator's own `gcloud` login and never shows the access token.
 
 ## Operations
 

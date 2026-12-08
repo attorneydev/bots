@@ -34,6 +34,7 @@ test('installSteps argv', () => {
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/bin/bots', '/o/rel-20261205/bin/bots'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/tools/asc.mjs', '/o/rel-20261205/tools/asc.mjs'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/tools/mixpanel.mjs', '/o/rel-20261205/tools/mixpanel.mjs'],
+    ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/tools/gcp-alerts', '/o/rel-20261205/tools/gcp-alerts'],
     ['ln', '-sfn', 'rel-20261205', '/o/current.tmp'],
     ['mv', '-T', '/o/current.tmp', '/o/current'],
   ]);
@@ -172,4 +173,12 @@ test('purgeMode refuses a live bot even if a stale _trash copy exists', () => {
   fs.mkdirSync(path.join(home, '_trash', 'a1'), { recursive: true });
   fs.mkdirSync(path.join(home, 'a1'));
   assert.throws(() => purgeMode({ ...cfg, home }, 'a1', '/nonexistent'), /not trashed/);
+});
+
+test('createSteps for sre: no useradd, dirs owned by the server user', () => {
+  const s = createSteps(cfg, 'oncall', 'sre');
+  assert.ok(!s.some(x => x[0] === 'useradd'));
+  assert.deepEqual(s.map(x => x.slice(0, 8).join(' ')), [700, 700, 700, 2710].map(m => `install -d -o ${U} -g ${U} -m ${m}`));
+  assert.equal(s[3].at(-1), '/d/_ctl/oncall');
+  assert.equal(createSteps(cfg, 'my-bot')[0][0], 'useradd');
 });
