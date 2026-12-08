@@ -280,3 +280,22 @@ test('sre bots: API cannot create them or trash, restore or purge them', async (
   assert.deepEqual(s.calls, []);
   assert.ok(fs.existsSync(path.join(s.cfg.home, 'oncall')));
 });
+
+test('operator-managed: unreadable bot.json without a bot user is refused, with a bot user it is not; auto purge skips sre', async () => {
+  const s = setup();
+  fs.mkdirSync(path.join(s.cfg.home, 'broken'));
+  fs.writeFileSync(path.join(s.cfg.home, 'broken', 'bot.json'), '{ not json');
+  assert.deepEqual(await s.call('POST', ['bots', 'broken', 'trash']), { code: 403, data: { error: 'operator-managed bot' } });
+  assert.deepEqual(s.calls, []);
+  fs.mkdirSync(path.join(s.cfg.home, 'ghost'));
+  fs.writeFileSync(path.join(s.cfg.home, 'ghost', 'bot.json'), '{ not json'); // bot-ghost exists in the test userdb
+  assert.equal((await s.call('POST', ['bots', 'ghost', 'trash'])).code, 200);
+  const t = path.join(s.cfg.home, '_trash', 'oncall');
+  fs.mkdirSync(t, { recursive: true });
+  fs.writeFileSync(path.join(t, 'bot.json'), JSON.stringify({ description: 'd', preset: 'sre' }));
+  fs.writeFileSync(path.join(t, '.trashed-at'), '2020-01-01T00:00:00.000Z');
+  s.calls.length = 0;
+  await s.f.autoPurge();
+  assert.ok(!s.calls.some(c => c.join(' ').includes('oncall')));
+  assert.ok(fs.existsSync(t));
+});

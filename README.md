@@ -201,12 +201,18 @@ prompt never stops it in an incident. Its protection is guardrails, not a sandbo
   around patterns, so treat it as a seatbelt
 - deny rules in its policy block reading the operator's SSH keys, secrets, config and Claude settings directories, `.env`
   files and keys, and editing the bot definitions and policy files
-- the run unit makes the vault inaccessible and mounts `BOTS_HOME`, the `_ctl` directory, the `_server` directory and the
-  operator's Claude settings read-only
+- the run unit makes the vault inaccessible and mounts `BOTS_HOME`, the `_ctl` directory, the `_server` directory, the
+  operator's Claude settings, the installed platform (`BOTS_OPT`) and the server's own directory read-only. The bot may
+  restart the platform but not change or redeploy it
+- the OAuth token is passed by file descriptor, not in the environment, so Bash children never see it (this run does not use
+  scrub mode, which would cancel `bypassPermissions` and take `sudo` away)
+- it cannot add, change or remove its own schedules (`bots schedule` refuses); the operator sets schedules in `bot.json`
 
 Create it only on the machine, with `bots-admin create <name> --preset sre --description "..."`, and edit `bot.json` and
-`CLAUDE.md` on disk. The web API refuses to create, trash, restore or purge an sre bot (403 `operator-managed bot`),
-and `bots-admin trash` and `purge` refuse it too. To remove one by hand: stop its units, delete `<BOTS_HOME>/<name>`,
+`CLAUDE.md` on disk. A new sre bot starts with the generic template instructions, so write its `CLAUDE.md` before the
+first reload. The web API answers 400 when asked to create an sre bot and 403 `operator-managed bot` for trash, restore and
+purge (also for a definition it cannot parse when no `bot-<name>` user exists). `bots-admin create --preset sre` refuses a
+name that already has a definition, trash entry or data directory, and `bots-admin trash` and `purge` refuse it too. To remove one by hand: stop its units, delete `<BOTS_HOME>/<name>`,
 `<BOTS_DATA>/<name>` and `<BOTS_DATA>/_ctl/<name>`, then reload the server (`kill -HUP`, or restart it).
 
 For Google Cloud incidents the release also installs `tools/gcp-alerts <project-id>`: it lists a project's alert incidents (newest first, JSON) with the operator's own `gcloud` login and never shows the access token.

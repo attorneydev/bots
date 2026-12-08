@@ -68,3 +68,54 @@ test('sre mode blocks by category and allows operations work', () => {
   for (const c of allowed) assert.equal(sre(c).status, 0, c);
   assert.equal(sre('garbage').status, 0);
 });
+
+test('sre mode: per-segment rules block the evasions found in review', () => {
+  const blocked = [
+    ['systemctl status ssh; sudo systemctl restart ssh', 'network'], ['systemctl is-active tailscaled && sudo systemctl restart tailscaled', 'network'],
+    ['sudo systemctl stop tailscaled; echo done', 'network'], ['sudo systemctl stop NetworkManager.service;', 'network'],
+    ['sudo systemctl stop "ssh"', 'network'], [`sudo systemctl stop 'tailscaled'`, 'network'], ['sudo systemctl stop NetworkManager*', 'network'],
+    ['sudo service ssh stop', 'network'], ['sudo service tailscaled restart', 'network'],
+    ['sudo ip link set enx9c69d3760cae down', 'network'], ['sudo ip route del default', 'network'], ['sudo ifdown eth0', 'network'],
+    ['sudo systemctl --now disable ssh', 'network'], ['sudo iptables -F', 'network'], ['sudo nft flush ruleset', 'network'],
+    ['docker volume remove app1_data', 'data'], ['docker compose down -v;', 'data'], ['docker compose down --volumes', 'data'],
+    ['git -C /srv/apps/app1 push --force origin main', 'data'], ['git -C /srv/apps/app1 push -f', 'data'], ['git push -fu origin main', 'data'],
+    ['git push --force-with-lease', 'data'], ['cd /srv/apps/app1 && rm -rf backups', 'data'], ['rm -rf ~/projects/app1/offsite-backup', 'data'],
+    ['find /srv/backup -type f -mtime +7 -delete', 'data'], ['find /srv/apps/app1/backups -name "*.dump" -delete', 'data'],
+    ['sudo rm -rf /srv', 'data'], ['sudo rm -rf /srv/apps/app1', 'data'], ['sudo rm -rf /srv/docker/volumes', 'data'], ['sudo rm -rf /home/operator/', 'data'],
+    ['dropdb app1', 'data'], ['gcloud alpha storage rm -r gs://bucket', 'data'], ['sudo fdisk /dev/nvme0n1', 'data'],
+    ['npx neonctl projects delete p1', 'data'], ['gcloud run revisions delete r1', 'data'],
+    ['sudo systemctl stop cpu-guc-siniri', 'power'], ['echo 1 > /sys/class/powercap/intel-rapl:0/enabled', 'power'],
+    ['sed -E -i s/a/b/ /srv/apps/bots-home/x/bot.json', 'policy'], ['sed --in-place s/a/b/ /srv/apps/bots-home/x/bot.json', 'policy'],
+    ['sudo sed -i s/a/b/ /opt/bots/current/guard.mjs', 'policy'], ['echo x > /srv/apps/bots-data/_ctl/oncall/policy.json', 'policy'],
+    ['cat /srv/apps/app1/.env*', 'secrets'], ['cat .env; echo', 'secrets'], ['cat .env|grep X', 'secrets'], ['(cat .env)', 'secrets'],
+    ['cat .env>/tmp/x', 'secrets'], ['cat key.pem; echo', 'secrets'], ['sudo cat /proc/$(pidof node)/environ', 'secrets'],
+    ['docker exec app1-api env', 'secrets'], ['docker inspect app1-api', 'secrets'], ['docker compose config', 'secrets'],
+    ['env > /tmp/e', 'secrets'], ['export -p', 'secrets'], ['set', 'secrets'], ['gcloud secrets versions access latest --secret=x', 'secrets'],
+    ['gcloud run services describe app3-backend', 'secrets'], ['gh auth status --show-token', 'secrets'], ['cd ~/.ssh && cat mac_build', 'secrets'],
+    ['tar czf /tmp/h.tgz ~/.ssh', 'secrets'], ['echo $CREDENTIALS_DIRECTORY', 'secrets'], ['ls /run/credentials/', 'secrets'],
+    ['cat /etc/default/bots', 'secrets'],
+  ];
+  for (const [c, cat] of blocked) {
+    const r = sre(c);
+    assert.equal(r.status, 2, c);
+    assert.equal(r.stderr, `blocked by platform policy: ${cat}\n`, c);
+  }
+  const allowed = [
+    'sudo truncate -s 0 /var/lib/docker/containers/abc/abc-json.log', 'truncate -s 0 /srv/apps/bots/server.log',
+    'docker logs app1-api 2>&1 | grep -v health | grep -i "shutting down"', 'docker compose -p app1 ps; docker ps -a | grep -v Up | grep -i down',
+    'docker compose -f compose.yml down && rsync -av ./dist/ /srv/apps/app1/dist/',
+    'docker run --rm -v /srv/apps/app1/backups:/b:ro postgres:18 pg_restore -l /b/latest.dump',
+    'ls -la /srv/backup/ && rm -f /tmp/restore-test.dump', 'docker rm old-test && tail -n 20 /srv/apps/app1/backups/backup.log',
+    'git push origin main && docker compose -f compose.yml up -d', 'git add -A && git commit -m "fix" && git push; tail -f /dev/null',
+    `gcloud logging read 'resource.type="cloud_run_revision" AND textPayload:"delete"' --limit 20`,
+    'tailscale status', 'tailscale ping my-laptop', 'sudo ufw status verbose', 'sudo iptables -S', 'nmcli -t device status',
+    'journalctl -u ufw --since today', 'docker logs app1-tunnel 2>&1 | grep -i tailscale', 'sudo nft list ruleset',
+    'systemctl is-failed ssh', 'systemctl list-unit-files | grep ssh', 'systemctl list-dependencies ssh', 'systemctl -n 50 status ssh',
+    'sudo fdisk -l', 'sudo parted -l', 'dd if=/dev/nvme0n1 of=/dev/null bs=1M count=200',
+    'systemctl status cpu-guc-siniri', 'journalctl -u cpu-guc-siniri -n 20', 'cat /sys/class/powercap/intel-rapl:0/energy_uj',
+    'ls -la /srv/apps/bots-home/ 2>/dev/null', 'cat /srv/apps/bots-home/oncall/CLAUDE.md 2>&1 | head',
+    'neon operations list --project-id p1 | grep -i reset', 'cat .env.example', 'journalctl -u bots.service -n 100 > /tmp/bots.log',
+    `docker inspect --format '{{.State.Health.Status}}' app1-api`, 'docker compose -p app1 down && docker compose -p app1 up -d',
+  ];
+  for (const c of allowed) assert.equal(sre(c).status, 0, c);
+});

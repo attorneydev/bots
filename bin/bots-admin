@@ -36,11 +36,7 @@ const sudoCapture = (argv) => {
   const r = spawnSync(cfg.sudo, argv, { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
   return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
 };
-const refuseSre = (n) => { // the definition is in the live dir or the trash
-  for (const d of [path.join(cfg.home, n), path.join(cfg.home, '_trash', n)]) {
-    try { if (JSON.parse(fs.readFileSync(path.join(d, 'bot.json'), 'utf8')).preset === 'sre') die('sre bots are removed by hand (see README)'); } catch (e) { if (e.code !== 'ENOENT' && !(e instanceof SyntaxError)) throw e; }
-  }
-};
+const refuseSre = (n) => { const m = A.sreRemoveRefusal(cfg, n); if (m) die(m); };
 const local = (label, fn) => { console.log('+ (local)', label); if (!dry) fn(); };
 const hup = () => {
   if (dry) return;
@@ -92,6 +88,7 @@ try {
     case 'create':
       if (!name) die('usage: create <name> --description D [--preset research|ops|sre]');
       if (!description) die('--description is required');
+      if (preset === 'sre') { const m = A.sreCreateRefusal(cfg, name); if (m) die(m); }
       A.buildDef(name, { description, preset }, tpl); // validate everything before any privileged step
       A.createSteps(cfg, name, preset).forEach(s => sudo(s));
       local(`write ${cfg.home}/${name}/bot.json and CLAUDE.md`, () => A.createLocal(cfg, name, { description, preset }, tpl));
