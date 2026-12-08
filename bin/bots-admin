@@ -92,7 +92,8 @@ try {
       A.buildDef(name, { description, preset }, tpl); // validate everything before any privileged step
       A.createSteps(cfg, name, preset).forEach(s => sudo(s));
       local(`write ${cfg.home}/${name}/bot.json and CLAUDE.md`, () => A.createLocal(cfg, name, { description, preset }, tpl));
-      hup();
+      if (preset === 'sre') console.log(`write ${cfg.home}/${name}/CLAUDE.md, then run: kill -HUP $(cat ${cfg.serverDir}/server.pid)`); // no reload: it would go live with the template
+      else hup();
       break;
     case 'trash':
       refuseSre(name);

@@ -200,3 +200,14 @@ test('sre guards: removal refused for sre definitions, create refused over exist
     assert.match(sreCreateRefusal(c, path.basename(p)), /already exists/, p);
   }
 });
+
+test('sreCreateRefusal also refuses a stale schedule file or ctl dir', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sreg2-'));
+  const c = { ...cfg, home: path.join(root, 'h'), data: path.join(root, 'd'), ctlDir: path.join(root, 'd', '_ctl'), serverDir: path.join(root, 'd', '_server') };
+  fs.mkdirSync(path.join(c.serverDir, 'schedules'), { recursive: true });
+  fs.writeFileSync(path.join(c.serverDir, 'schedules', 'old.json'), '[]');
+  fs.mkdirSync(path.join(c.ctlDir, 'old2'), { recursive: true });
+  assert.match(sreCreateRefusal(c, 'old'), /old\.json already exists/);
+  assert.match(sreCreateRefusal(c, 'old2'), /already exists/);
+  assert.equal(sreCreateRefusal(c, 'fresh'), null);
+});
