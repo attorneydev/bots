@@ -697,3 +697,11 @@ test('usage limit: hold written by a real limited run survives a restart', async
   await until(() => t3.started.length >= 1);
   assert.equal(t3.engine.health().limitedUntil, null);
 });
+
+test('an sre bot ignores bot-added schedules already on disk', () => {
+  const t = mk({ now: () => new Date('2026-12-05T08:00:00Z'), bots: { alpha: {}, oncall: { preset: 'sre' } } });
+  const entry = JSON.stringify([{ id: 's1', ...parseEntry({ freq: 'daily', time: '09:00', prompt: 'x' }) }]);
+  for (const n of ['alpha', 'oncall']) fs.writeFileSync(path.join(t.cfg.serverDir, 'schedules', `${n}.json`), entry);
+  assert.equal(t.engine.bot('alpha').schedules.length, 1);
+  assert.equal(t.engine.bot('oncall').schedules.length, 0);
+});

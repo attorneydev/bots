@@ -119,3 +119,32 @@ test('sre mode: per-segment rules block the evasions found in review', () => {
   ];
   for (const c of allowed) assert.equal(sre(c).status, 0, c);
 });
+
+test('sre mode: keywords, wrappers and whole-command backup rules (second review)', () => {
+  const blocked = [
+    ['for i in 1 2 3; do sudo tailscale down && break; done', 'network'], ['if ! tailscale status >/dev/null; then sudo tailscale up; fi', 'network'],
+    ['(sudo ufw disable)', 'network'], ['timeout 10 sudo ufw disable', 'network'], ['sudo -n tailscale down', 'network'],
+    ['sudo systemctl restart ssh>/dev/null', 'network'], ['sudo ip r del default', 'network'], ['sudo ip -4 ro del default', 'network'],
+    ['sudo -E env', 'secrets'], ['export', 'secrets'], ['sudo env > /tmp/e', 'secrets'],
+    ['echo N | sudo dd of=/sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw', 'power'],
+    ['ls -t /srv/apps/app1/backups/*.dump | tail -n +8 | xargs rm --', 'data'], [`find /srv/backup -name '*.dump' -mtime +7 | xargs rm -f`, 'data'],
+    ['cd /srv/apps/app1/backups && rm -f *.dump', 'data'], ['mv /srv/backup /tmp/old-backup', 'data'], ['rsync -a --delete /tmp/empty/ /srv/backup/', 'data'],
+    ['cd /srv/apps/app1 && if [ -d backups ]; then rm -rf backups; fi', 'data'],
+    ['docker compose -p app1 config', 'secrets'], ['docker compose -f compose.yml config', 'secrets'], ['docker-compose config', 'secrets'],
+    [`docker inspect -f '{{.Config.Env}}' app1-api`, 'secrets'], [`docker inspect --format '{{json .Config.Env}}' x`, 'secrets'],
+    ['printenv', 'secrets'], ['printenv PATH HOME', 'secrets'], ['printenv ANTHROPIC_API_KEY', 'secrets'],
+  ];
+  for (const [c, cat] of blocked) {
+    const r = sre(c);
+    assert.equal(r.status, 2, c);
+    assert.equal(r.stderr, `blocked by platform policy: ${cat}\n`, c);
+  }
+  const allowed = [
+    'for u in a b; do curl -s https://$u/health; done', 'if ! tailscale status >/dev/null; then echo down; fi', 'timeout 20 docker ps',
+    'ls -la /srv/backup', 'docker run --rm -v /srv/apps/app1/backups:/b:ro postgres:18 pg_restore -l /b/x.dump',
+    `find /var/log -name '*.gz' -mtime +30 -delete`, 'docker compose -p app1 config --services',
+    'docker compose -p app1 exec app1-alloy cat /etc/alloy/config.alloy', 'docker network inspect x', 'docker volume inspect x',
+    'printenv PATH', 'sudo -E ls', 'ls -t /srv/apps/app1/backups | head',
+  ];
+  for (const c of allowed) assert.equal(sre(c).status, 0, c);
+});

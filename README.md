@@ -209,11 +209,12 @@ prompt never stops it in an incident. Its protection is guardrails, not a sandbo
 - it cannot add, change or remove its own schedules (`bots schedule` refuses); the operator sets schedules in `bot.json`
 
 Create it only on the machine, with `bots-admin create <name> --preset sre --description "..."`, and edit `bot.json` and
-`CLAUDE.md` on disk. A new sre bot starts with the generic template instructions, so write its `CLAUDE.md` before the
-first reload. The web API answers 400 when asked to create an sre bot and 403 `operator-managed bot` for trash, restore and
+`CLAUDE.md` on disk. A new sre bot starts with the generic template instructions, so `create` does not reload the server: it prints
+`write <BOTS_HOME>/<name>/CLAUDE.md, then run: kill -HUP $(cat <BOTS_DATA>/_server/server.pid)`, and you do that after
+writing the instructions. Bot-made schedule files for an sre bot are never run. The web API answers 400 when asked to create an sre bot and 403 `operator-managed bot` for trash, restore and
 purge (also for a definition it cannot parse when no `bot-<name>` user exists). `bots-admin create --preset sre` refuses a
 name that already has a definition, trash entry or data directory, and `bots-admin trash` and `purge` refuse it too. To remove one by hand: stop its units, delete `<BOTS_HOME>/<name>`,
-`<BOTS_DATA>/<name>` and `<BOTS_DATA>/_ctl/<name>`, then reload the server (`kill -HUP`, or restart it).
+`<BOTS_DATA>/<name>`, `<BOTS_DATA>/_ctl/<name>`, `<BOTS_DATA>/_server/schedules/<name>.json`, `<BOTS_DATA>/_server/runs/<name>` and `<BOTS_DATA>/_server/night/<name>.json`, then reload the server (`kill -HUP`, or restart it).
 
 For Google Cloud incidents the release also installs `tools/gcp-alerts <project-id>`: it lists a project's alert incidents (newest first, JSON) with the operator's own `gcloud` login and never shows the access token.
 

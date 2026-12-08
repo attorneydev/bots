@@ -3,18 +3,20 @@
 // --sre: the operator's on-call bot may use sudo/systemctl/docker, but not touch network, data, secrets, power limits or its own policy.
 // Rules run per simple command (split on ; & | newline). A guardrail, not a sandbox: `sudo sh -c '...'` gets around it.
 const NET_UNITS = 'ssh|sshd|tailscaled|NetworkManager|ufw|systemd-networkd';
-const NET_UNIT = new RegExp(`(^|[\\s'"])(${NET_UNITS})(\\.service|\\.socket)?(?=$|[\\s'"*)])`);
+const NET_UNIT = new RegExp(`(^|[\\s'"])(${NET_UNITS})(\\.service|\\.socket)?(?=$|[\\s'"*)<>])`);
 const READ_ONLY = ['status', 'is-active', 'is-enabled', 'is-failed', 'show', 'cat', 'list-units', 'list-unit-files', 'list-dependencies', 'list-timers', 'list-sockets'];
 const PROT = '/\\.claude/|bots-home|/_ctl/|/opt/bots';
-const WRITE_CMD = /\b(tee|rm|mv|cp|chmod|chown|ln|install|truncate)\b|\bsed\b[^;&|\n]*\s(-[a-zA-Z]*i|--in-place)/;
+const WRITE_CMD = /\b(tee|rm|mv|cp|chmod|chown|ln|install|truncate)\b|\bdd\b[^;&|\n]*\bof=|\bsed\b[^;&|\n]*\s(-[a-zA-Z]*i|--in-place)/;
 
 const segs = c => c.split(/[;&|\n]+/).map(s => s.trim()).filter(Boolean);
-// command word (after sudo, its flags and VAR=x) and its arguments
+// command word (after ( { shell keywords, sudo/timeout/xargs with their flags, and VAR=x) and its arguments
+const WRAP = /^(sudo|time|nohup|timeout|xargs|exec|command|if|then|else|elif|do|while|until|!)$/;
+const FLAG_VALUE = { sudo: /^-[ug]$/, timeout: /^-[ks]$/, xargs: /^-[INPdLEsa]$/ };
 function parse(seg) {
-  const w = seg.split(/\s+/);
+  const w = seg.replace(/^[\s({]+/, '').replace(/[)}]+$/, '').split(/\s+/);
   let i = 0;
   while (i < w.length) {
-    if (/^(sudo|time|nohup)$/.test(w[i])) { i++; while (w[i]?.startsWith('-')) i += /^-[ug]$/.test(w[i]) ? 2 : 1; } else if (/^\w+=/.test(w[i])) i++; else break;
+    if (WRAP.test(w[i])) { const k = w[i++]; while (w[i]?.startsWith('-')) i += FLAG_VALUE[k]?.test(w[i]) ? 2 : 1; if (k === 'timeout') i++; } else if (/^\w+=/.test(w[i])) i++; else break;
   }
   return { c: (w[i] || '').replace(/^.*\//, ''), a: w.slice(i + 1) };
 }
@@ -28,7 +30,7 @@ function network(s) {
   const m = /\bsystemctl\b(.*)/.exec(s);
   if (m && !READ_ONLY.includes(verbOf(m[1])) && NET_UNIT.test(m[1])) return true;
   if (c === 'service' && NET_UNIT.test(a[0] || '') && a[1] !== 'status') return true;
-  if (c === 'ip' && /\s(link|addr|address|route|rule)\s/.test(` ${a.join(' ')} `) && /\s(set|add|del|delete|flush|replace|change)(\s|$)/.test(` ${a.join(' ')}`)) return true;
+  if (c === 'ip' && /\s(l|link|a|addr|address|r|ro|route|rule)\s/.test(` ${a.join(' ')} `) && /\s(set|add|del|delete|flush|replace|change)(\s|$)/.test(` ${a.join(' ')}`)) return true;
   if (/^(ifdown|ifup|netplan)$/.test(c)) return true;
   if (c === 'ufw') return sub(a) !== 'status';
   if (c === 'tailscale') return !['status', 'ip', 'ping', 'netcheck', 'version'].includes(sub(a));
@@ -57,23 +59,53 @@ function data(s) {
   return false;
 }
 
+// whole command: deleting or moving backups through a pipe, xargs or after cd (same-segment cases are in data())
+function backupDelete(c) {
+  if (!/backup/i.test(c)) return false;
+  let inDir = false;
+  return segs(c).some(s => {
+    const { c: w } = parse(s);
+    const here = /backup/i.test(s);
+    if (w === 'cd') { inDir = inDir || here; return false; }
+    if (w === 'rm') return here || inDir || /\bxargs\b/.test(s);
+    if (w === 'find') return /\s(-delete|-exec\s+rm)\b/.test(s) && (here || inDir);
+    return (w === 'mv' || (w === 'rsync' && /--delete/.test(s))) && here;
+  });
+}
+
+// `compose [flags] config` prints the resolved settings of the project
+function composeConfig(s) {
+  const { c, a } = parse(s);
+  const all = s.split(/\s+/);
+  const w = c === 'docker-compose' ? a : all.includes('compose') ? all.slice(all.indexOf('compose') + 1) : null;
+  if (!w) return false;
+  let i = 0;
+  while (i < w.length && w[i].startsWith('-')) i += /^(-p|-f|--project-name|--file|--env-file|--profile|--project-directory|--ansi|--parallel)$/.test(w[i]) ? 2 : 1;
+  return w[i] === 'config' && !/--services|--volumes|--images|\s-q\b|--quiet/.test(s);
+}
+
 function secrets(s) {
   const noRedir = s.replace(/\s*\d*>>?\s*\S+/g, '');
   if (s.includes('bots-secrets') || /\/proc\/.*environ/.test(s) || /\.ssh(?![\w-])|\.secrets|\.credentials\.json/.test(s)) return true;
   if (/\.env(?![A-Za-z0-9_])(?!\.(example|sample|template))/.test(s) || /\.(p8|pem)\b/.test(s) || /id_rsa|id_ed25519/.test(s)) return true;
-  if (/print-(access|identity)-token|gh auth token|--show-token|\bprintenv\b|secrets\s+versions\s+access/.test(s)) return true;
+  if (/print-(access|identity)-token|gh auth token|--show-token|secrets\s+versions\s+access/.test(s)) return true;
   if (/CREDENTIALS_DIRECTORY|\/run\/credentials|CLAUDE_CODE_OAUTH_TOKEN|\/etc\/default\/bots|\bexport\s+-p\b/.test(s)) return true;
-  if (/^(sudo\s+)?(env|set)$/.test(noRedir.trim())) return true;
-  if (/\b(docker|podman)\b/.test(s) && (/\bexec\b/.test(s) && /\benv$/.test(noRedir.trim()) || /\binspect\b/.test(s) && !/--format|\s-f(\s|=)/.test(s))) return true;
-  if (/\bcompose\b.*\bconfig\b|docker-compose\b.*\bconfig\b/.test(s)) return true;
+  const p = parse(noRedir);
+  if (!p.a.length && /^(env|set|export)$/.test(p.c)) return true;
+  if (p.c === 'printenv' && !(p.a.length === 1 && /^(PATH|HOME|USER|LANG|TZ)$/.test(p.a[0]))) return true;
+  if (/\b(docker|podman)\b/.test(s)) {
+    if (/\bexec\b/.test(s) && /\benv$/.test(noRedir.trim())) return true;
+    if (/\binspect\b/.test(s) && !/\b(network|volume|image|node|plugin)\s+inspect\b/.test(s) && (!/--format|\s-f(\s|=)/.test(s) || /\.Config\.Env|\.Env\b|json\s+\.\s*\}\}/.test(s))) return true;
+  }
+  if (composeConfig(s)) return true;
   return /\bgcloud\b/.test(s) && /\bdescribe\b/.test(s) && !/--format/.test(s);
 }
 
 const power = s => /cpu-guc-siniri|powercap|intel[-_]rapl|\/sys\/devices\/system\/cpu\/intel_pstate/.test(s) && (writes(s) || sysctlChanges(s));
 const policy = s => new RegExp(`\\d*>>?\\s*\\S*(${PROT})`).test(s) || (new RegExp(PROT).test(s) && WRITE_CMD.test(s));
 
-const SRE = [['network', network], ['data', data], ['secrets', secrets], ['power', power], ['policy', policy]]
-  .map(([cat, f]) => [cat, c => segs(c).some(f)]);
+const SRE = [['network', network], ['data', data, backupDelete], ['secrets', secrets], ['power', power], ['policy', policy]]
+  .map(([cat, f, whole]) => [cat, c => segs(c).some(f) || !!whole?.(c)]);
 
 let raw = '';
 process.stdin.setEncoding('utf8');
