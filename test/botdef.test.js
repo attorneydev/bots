@@ -7,7 +7,7 @@ import { parseBot, loadBots, BotDefError } from '../lib/botdef.js';
 
 test('parseBot defaults', () => {
   const b = parseBot('news', { description: 'x' });
-  assert.equal(b.preset, 'research');
+  assert.equal(b.preset, 'ops');
   assert.equal(b.model, 'opus');
   assert.equal(b.effort, 'medium');
   assert.equal(b.timeoutMin, 30);
@@ -67,4 +67,8 @@ test('loadBots skips non-bot dirs and reports invalid bots', () => {
 test('parseBot accepts sre, still rejects unknown presets', () => {
   assert.equal(parseBot('oncall', { description: 'x', preset: 'sre' }).preset, 'sre');
   assert.throws(() => parseBot('oncall', { description: 'x', preset: 'root' }), /preset/);
+});
+
+test('legacy research preset loads as ops', () => {
+  assert.equal(parseBot('old', { description: 'x', preset: 'research' }).preset, 'ops');
 });

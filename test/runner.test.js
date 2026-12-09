@@ -8,7 +8,7 @@ import { createRunStore } from '../lib/runs.js';
 import { createRunner } from '../lib/runner.js';
 
 const until = async (fn) => { for (let i = 0; i < 200 && !fn(); i++) await new Promise(r => setTimeout(r, 5)); };
-const bot = { name: 'alpha', model: 'sonnet', effort: 'low', fallbackModel: null, timeoutMin: 5, preset: 'research', instructions: 'Do things.' };
+const bot = { name: 'alpha', model: 'sonnet', effort: 'low', fallbackModel: null, timeoutMin: 5, preset: 'ops', instructions: 'Do things.' };
 const line = o => JSON.stringify(o) + '\n';
 const TEXT = line({ type: 'assistant', message: { content: [{ type: 'text', text: 'hi' }] } });
 const RESULT = line({ type: 'result', subtype: 'success', is_error: false, result: 'all done', num_turns: 2, total_cost_usd: 0.5, session_id: 's1' });

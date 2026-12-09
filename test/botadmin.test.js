@@ -59,9 +59,18 @@ test('create: runs createSteps then writes bot.json + CLAUDE.md', async () => {
   assert.equal(s.reloads(), 1);
 });
 
+test('create: preset may be omitted (ops) or legacy research (ops)', async () => {
+  for (const [n, p] of [['a1', undefined], ['a2', 'research']]) {
+    const s = setup();
+    const b = body({ name: n }); if (p) b.preset = p; else delete b.preset;
+    assert.equal((await s.call('POST', ['bots'], b)).code, 201);
+    assert.ok(!('preset' in JSON.parse(fs.readFileSync(path.join(s.cfg.home, n, 'bot.json'), 'utf8'))) || p === 'research');
+  }
+});
+
 test('create: rejects bad input without running anything', async () => {
   const s = setup();
-  for (const b of [body({ priority: true }), body({ commands: [] }), body({ extra: 1 }), body({ preset: 'draft' }), body({ name: 'A!' }),
+  for (const b of [body({ priority: true }), body({ commands: [] }), body({ extra: 1 }), body({ preset: 'draft' }), body({ preset: 'sre' }), body({ name: 'A!' }),
     body({ name: '../x' }), body({ name: '_trash' }), body({ name: 'a/b' }), body({ description: 'x'.repeat(300) }), body({ instructions: 'x'.repeat(20001) }), body({ instructions: 5 }), body({ description: '' }), body({ timeoutMin: 999 })]) {
     assert.equal((await s.call('POST', ['bots'], b)).code, 400, JSON.stringify(b).slice(0, 60));
   }

@@ -5,7 +5,6 @@ import { extractDraft } from './draft.js';
 const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const FREQ = { hourly: 'Her saat', daily: 'Her gün', weekly: 'Her hafta', monthly: 'Her ay' };
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const PRESETS = [['research', 'Araştırma', 'Araştırır, dosya okur ve yazar.'], ['ops', 'Operasyon', 'Kendi alanında komut çalıştırabilir.']];
 
 const entryText = e => {
   if (!e || typeof e !== 'object' || !FREQ[e.freq] || typeof e.time !== 'string') throw new Error('bad entry');
@@ -35,17 +34,6 @@ function buildCard(d) {
   const head = el('div', 'head'); head.append(icon('spark', 14), 'BOT TASLAĞI');
   const name = el('input'); name.value = String(d.name ?? ''); name.autocapitalize = 'none'; name.spellcheck = false;
   const desc = el('input'); desc.value = String(d.description ?? '');
-  let preset = d.preset === 'ops' ? 'ops' : 'research';
-  const seg = el('div', 'seg'), presetHint = el('div', 'hint'), segBtns = [];
-  seg.setAttribute('role', 'group'); seg.setAttribute('aria-labelledby', 'bdp' + (++uid));
-  const syncPreset = () => { for (const [v, b] of segBtns) b.setAttribute('aria-pressed', String(v === preset)); presetHint.textContent = PRESETS.find(p => p[0] === preset)[2]; };
-  for (const [v, t] of PRESETS) {
-    const b = el('button', null, t); b.type = 'button'; b.onclick = () => { preset = v; syncPreset(); };
-    segBtns.push([v, b]); seg.append(b);
-  }
-  syncPreset();
-  const presetField = el('div', 'f'), presetLabel = el('div', 'lbl', 'Tür'); presetLabel.id = seg.getAttribute('aria-labelledby');
-  presetField.append(presetLabel, seg, presetHint);
   const model = el('input'); model.value = String(d.model ?? ''); model.placeholder = 'sonnet';
   const effort = el('select');
   for (const v of ['', ...EFFORTS]) { const o = el('option', null, v || 'varsayılan'); o.value = v; effort.append(o); }
@@ -61,7 +49,7 @@ function buildCard(d) {
   done.hidden = true; done.setAttribute('role', 'status'); done.append(icon('check', 18), el('span', null, 'Bot oluşturuldu.'), toChat);
   go.onclick = async () => {
     err.textContent = ''; go.disabled = true;
-    const body = { name: name.value.trim(), description: desc.value.trim(), preset, instructions: instr.value };
+    const body = { name: name.value.trim(), description: desc.value.trim(), instructions: instr.value };
     if (model.value.trim()) body.model = model.value.trim();
     if (effort.value) body.effort = effort.value;
     if (tmo.value.trim()) body.timeoutMin = Number(tmo.value);
@@ -73,7 +61,7 @@ function buildCard(d) {
       nav.openChat(r.name || body.name);
     } catch (e) { err.textContent = e.message; go.disabled = false; }
   };
-  card.append(head, field('Ad', name), field('Açıklama', desc), presetField, pair(field('Model', model), field('Efor', effort)),
+  card.append(head, field('Ad', name), field('Açıklama', desc), pair(field('Model', model), field('Efor', effort)),
     field('Süre sınırı (dk)', tmo), sched, field('Talimatlar', instr), go, done, err);
   return { card, go };
 }

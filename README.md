@@ -22,7 +22,7 @@ Using Claude this way is subject to Anthropic's usage policy for automated use; 
 bin/bots-admin init                     # users, directories, shared _common.md, builder bot (safe to re-run)
                                         # note: _common.md is copied only when missing; on an existing install edit <BOTS_HOME>/_common.md by hand (see templates/_common.md: `bots night`, `bots secret-run`)
 bin/bots-admin install                  # copy guard, wrapper and bin helpers to /opt/bots/current
-bin/bots-admin create mybot --description "what it does" --preset research
+bin/bots-admin create mybot --description "what it does"
 bin/bots-admin list
 ```
 
@@ -42,7 +42,7 @@ bot's instructions. Fields:
 | field | default | notes |
 |---|---|---|
 | `description` | required | 1-200 chars |
-| `preset` | `research` | `research` or `ops`; `draft` is valid but meant for `builder` only; `sre` is operator-only (see The SRE preset) |
+| `preset` | `ops` | `ops` (the one normal kind; legacy `research` loads as `ops`); `draft` is valid but meant for `builder` only; `sre` is operator-only (see The SRE preset) |
 | `model` | `sonnet` | model alias or id |
 | `fallbackModel` | none | comma-separated list |
 | `effort` | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
@@ -52,8 +52,7 @@ bot's instructions. Fields:
 | `schedule` | `[]` | up to 20 entries (see `lib/schedule.js`) |
 | `commands` | `[]` | up to 20 ids of `secret-run` commands the bot may call (see Secrets) |
 
-Presets: **research** reads and searches (Read/Grep/WebSearch-style tools) and can use the `bots` helper (schedules,
-notifications); it gets Bash limited to the `bots` helper and cannot edit dotfiles. **ops** adds Bash, still filtered by the guard hook.
+Every normal bot (`ops`) searches the web, reads and writes files and runs commands or code in its own sandbox, with Bash filtered by the guard hook and the `bots` helper (schedules, notifications).
 Edit `bot.json`, then `systemctl kill -s HUP --kill-whom=main bots.service` to reload.
 
 ## Web app features
@@ -133,7 +132,7 @@ Both print one JSON document; on an API error, an unexpected response or a resul
 ### Creating and removing bots in the app
 
 `POST /api/bots` creates a bot without the shell; in the app the builder's draft card calls it (see below). Body: name,
-description, preset (`research` or `ops`), optional model, effort, timeoutMin and schedule, and the instructions (up to
+description, optional model, effort, timeoutMin and schedule, and the instructions (up to
 20000 characters; they become `CLAUDE.md`). The name is validated like `bots-admin create`; `builder`, existing names,
 trashed bots and existing Linux users are refused with 409 and nothing is changed. `priority`, `commands`,
 `fallbackModel` and `maxRunsPerHour` cannot be set this way; edit `bot.json` for those. A create whose step fails is
@@ -147,7 +146,7 @@ for the builder only). `init` is safe to re-run: it rewrites the builder's `bot.
 `templates/builder/` every time (change the templates, not the copies), completes a half-made builder, and restores a
 builder that is in the trash instead of creating a second one. An existing install runs `init` once to get it. `deploy/ship.sh` does not run `bots-admin init`, so a change to `templates/builder/` reaches production only when `init` is run by hand. Menu,
 "Yeni bot", opens its chat: it asks for the name, the purpose and the details, then replies with a summary and a draft.
-The app turns the draft into a card where you can edit name, description, preset, model, effort, timeout and
+The app turns the draft into a card where you can edit name, description, model, effort, timeout and
 instructions, and "Botu oluştur" creates the bot. The builder never creates anything itself and explains `ops` before
 suggesting it.
 
@@ -183,7 +182,7 @@ Guardrails, not a sandbox: a determined bot with Bash may find ways around them.
 - each run unit hides `/srv` (only the bot's own directory and what it needs are bound back) and other processes
   (`/proc` is `ProtectProc=invisible`)
 - IPv4-only network properties: the bot cannot reach the server's API on loopback
-- a PreToolUse guard hook blocks risky commands ("blocked by platform policy"); research bots also lose `ls` and similar
+- a PreToolUse guard hook blocks risky commands ("blocked by platform policy")
 - settings the bot writes itself (`.claude/settings*.json`) cannot loosen permissions
 - no public surface yet: the server listens on 127.0.0.1 and checks the Host header (optionally the Tailscale user).
   Webhooks come later.

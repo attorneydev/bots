@@ -9,19 +9,16 @@ const cfg = loadConfig({});
 test('policy has the S3 excludes and no secrets read', () => {
   const r = policyFor(parseBot('news', { description: 'x' }), cfg);
   assert.deepEqual(r.claudeMdExcludes, ['/srv/apps/CLAUDE.md', '**/CLAUDE.md']);
-  assert.ok(!r.permissions.allow.includes('Bash'));
-  assert.ok(r.permissions.allow.includes('Bash(bots:*)'));
+  assert.ok(r.permissions.allow.includes('Bash'));
   assert.ok(r.permissions.deny.includes('Read(//srv/apps/bots-secrets/**)'));
   assert.ok(r.permissions.deny.includes('Read(//srv/apps/bots-data/_server/**)'));
   assert.equal(r.permissions.defaultMode, 'dontAsk');
   assert.equal(r.autoMemoryDirectory, '/srv/apps/bots-data/news/memory');
-  assert.equal(r.hooks.PreToolUse[0].hooks[0].command, cfg.guard + ' --research');
+  assert.equal(r.hooks.PreToolUse[0].hooks[0].command, cfg.guard);
   const o = policyFor(parseBot('ops1', { description: 'x', preset: 'ops' }), cfg);
   assert.equal(o.hooks.PreToolUse[0].hooks[0].command, cfg.guard);
   assert.ok(r.permissions.deny.includes('Monitor') && o.permissions.deny.includes('Monitor'));
-  assert.ok(r.permissions.deny.includes('Edit(~/.*)'));
-  assert.ok(!o.permissions.deny.includes('Edit(~/.*)'));
-  assert.ok(o.permissions.allow.includes('Bash'));
+  assert.deepEqual(o.permissions, r.permissions);
 });
 
 test('systemPromptFor substitutes <name>', () => {
@@ -30,11 +27,11 @@ test('systemPromptFor substitutes <name>', () => {
   assert.deepEqual(MCP_EMPTY, { mcpServers: {} });
 });
 
-test('draft preset: no tools, research guard and the full research deny list', () => {
+test('draft preset: no tools, plain guard and the normal deny list', () => {
   const d = policyFor(parseBot('builder', { description: 'x', preset: 'draft' }), cfg);
   const r = policyFor(parseBot('news', { description: 'x' }), cfg);
   assert.deepEqual(d.permissions.allow, []);
-  assert.equal(d.hooks.PreToolUse[0].hooks[0].command, cfg.guard + ' --research');
+  assert.equal(d.hooks.PreToolUse[0].hooks[0].command, cfg.guard);
   assert.deepEqual(d.permissions.deny, r.permissions.deny);
 });
 
@@ -47,7 +44,7 @@ test('shipped builder template is a valid draft bot and its example block is a v
   assert.equal(b.preset, 'draft');
   const ex = extractDraft(md);
   const p = parseBot(ex.name, ex, ex.instructions);
-  assert.equal(p.preset, 'research');
+  assert.equal(p.preset, 'ops');
 });
 
 test('sre policy: bypassPermissions with guard --sre and deny rules; prompt is instructions only', () => {
@@ -73,13 +70,12 @@ test('sre policy: bypassPermissions with guard --sre and deny rules; prompt is i
   });
 });
 
-test('Agent tool and agents: research+ops yes, draft no', () => {
+test('Agent tool and agents: ops+sre yes, draft no', () => {
   const b = (preset) => parseBot('xbot', { description: 'x', preset });
-  assert.ok(policyFor(b('research'), cfg).permissions.allow.includes('Agent'));
   assert.ok(policyFor(b('ops'), cfg).permissions.allow.includes('Agent'));
   assert.ok(!policyFor(b('draft'), cfg).permissions.allow.includes('Agent'));
   assert.equal(agentsFor(b('draft')), null);
-  for (const p of ['research', 'ops', 'sre']) {
+  for (const p of ['ops', 'sre']) {
     const a = agentsFor(b(p));
     assert.deepEqual([a.coder.model, a.coder.effort, a.reviewer.model, a.reviewer.effort], ['sonnet', 'medium', 'opus', 'high']);
   }

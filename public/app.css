@@ -174,9 +174,6 @@ button.menu-item svg { color:var(--faint); }
 .draft .f { display:flex; flex-direction:column; gap:5px; min-width:0; }
 .draft label, .draft .lbl { margin:0; font-size:12px; color:var(--mut); }
 .draft .two { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; }
-.draft .seg { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px; padding:3px; border-radius:14px; background:var(--field); border:1px solid var(--line); }
-.draft .seg button { border:0; background:transparent; color:var(--mut); border-radius:11px; font-size:15px; }
-.draft .seg button[aria-pressed=true] { background:var(--seg); color:var(--fg); }
 .draft .ro { white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; color:var(--fg); background:var(--field); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
 .draft textarea { min-height:0; }
 .draft .ok { display:flex; align-items:center; gap:10px; min-height:50px; padding:4px 14px; border-radius:14px; background:var(--ok-bg); border:1px solid var(--ok-line); color:var(--ok-fg); font-size:14.5px; }

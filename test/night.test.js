@@ -10,7 +10,7 @@ import { sandboxProps } from '../lib/unit.js';
 const dirs = [];
 afterEach(() => { test.mock.timers.reset(); while (dirs.length) fs.rmSync(dirs.pop(), { recursive: true, force: true }); });
 
-function mk({ paused = new Set(), presets = { ops: 'ops', ops2: 'ops', res: 'research' }, iso = '2026-12-06T00:30:00Z', tz = 'UTC', spawn } = {}) {
+function mk({ paused = new Set(), presets = { ops: 'ops', ops2: 'ops', res: 'draft' }, iso = '2026-12-06T00:30:00Z', tz = 'UTC', spawn } = {}) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'night-'));
   dirs.push(d);
   const cfg = loadConfig({ BOTS_DATA: d, BOTS_HOME: `${d}/h`, BOTS_SECRETS: `${d}/s`, BOTS_TZ: tz });
@@ -40,7 +40,7 @@ async function minute(m, iso) {
   await flush(); await flush();
 }
 
-test('refuses research bots, validates input, caps pending at 5', () => {
+test('refuses non-ops bots, validates input, caps pending at 5', () => {
   const m = mk();
   assert.deepEqual(m.add('res'), { ok: false, error: 'night is only for ops bots' });
   assert.equal(m.add('ops', '').ok, false);

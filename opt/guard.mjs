@@ -114,9 +114,6 @@ process.stdin.on('end', () => {
   let cmd;
   try { cmd = JSON.parse(raw)?.tool_input?.command; } catch { process.exit(0); }
   if (typeof cmd !== 'string') process.exit(0); // both modes fail open on a missing command; the CLI allow list still applies
-  if (process.argv.includes('--research') && !(/^\s*bots(\s|$)/.test(cmd) && !/[;&|`$()<>\n]/.test(cmd))) {
-    process.stderr.write('blocked by platform policy\n'); process.exit(2);
-  }
   if (process.argv.includes('--sre')) {
     const hit = SRE.find(([, test]) => test(cmd));
     if (hit) { process.stderr.write(`blocked by platform policy: ${hit[0]}\n`); process.exit(2); }
