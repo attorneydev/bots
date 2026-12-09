@@ -64,10 +64,11 @@ input::placeholder, textarea::placeholder { color:var(--faint); }
 #pausedbar button { min-height:34px; height:34px; font-size:13px; padding:0 12px; flex:none; }
 h1 { font:600 30px var(--head); letter-spacing:-.02em; margin:0; }
 #mon { min-height:44px; display:flex; align-items:center; min-width:0; }
-@media (max-width:440px) { .top button.pri { width:36px; padding:0; } .top button.pri .lbl { display:none; } }
-.top .mon { font-size:11px; line-height:1.25; padding:0 4px; background:transparent; border:0; cursor:default; gap:3px; }
-.top .mon .l1, .top .mon .l2 { min-height:0; gap:8px; overflow:hidden; }
-.top .mon .l2 { padding-left:12px; } /* under the text, past the dot */
+@media (max-width:440px) { .top button.pri { width:36px; padding:0; } .top button.pri .lbl { display:none; } .top h1 { font-size:26px; } .top { gap:10px; padding-left:16px; } }
+.top .mon { font-size:10.5px; line-height:1.3; padding:0 2px; background:transparent; border:0; cursor:default; gap:3px; }
+.top .mon .l1, .top .mon .l2 { min-height:0; gap:7px; overflow:hidden; }
+.top .mon .l1 span, .top .mon .l2 span { gap:3px; }
+.top .mon .l2 { padding-left:10px; } /* under the text, past the dot */
 .mon em { font-style:normal; color:var(--faint); }
 .mon { position:relative; display:flex; flex-direction:column; justify-content:center; gap:4px; min-height:32px; padding:0 9px; border-radius:16px; cursor:pointer;
        background:var(--surface); border:1px solid var(--line2); font-size:12.5px; color:var(--mut); font-variant-numeric:tabular-nums; }

@@ -24,7 +24,7 @@ const dim = () => chip.classList.add('stale');
 const show = d => {
   cpuV.textContent = `${Math.round(d.cpu)}%`;
   ramV.textContent = `${d.memGB.toFixed(1)}/${Math.round(d.memTotalGB)} GB`;
-  degS.hidden = d.tempC == null; degV.textContent = d.tempC == null ? '' : `${Math.round(d.tempC)} °C`;
+  degS.hidden = d.tempC == null; degV.textContent = d.tempC == null ? '' : `${Math.round(d.tempC)}°C`;
   diskV.textContent = `${Math.round(d.disk)}%`; downV.textContent = fmtBps(d.rxBps); upV.textContent = fmtBps(d.txBps);
   chip.hidden = false; chip.classList.remove('stale');
   clearTimeout(stale);
