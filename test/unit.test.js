@@ -47,11 +47,11 @@ const props = [
 ].flatMap(p => ['-p', p]);
 const env = [
   `HOME=${D}/news`, 'PATH=/opt/bots/claude/bin:/opt/bots/current/bin:/usr/bin:/bin', 'LANG=C.UTF-8', 'TZ=Europe/Amsterdam',
-  `CLAUDE_CONFIG_DIR=${D}/news/claude`, 'DISABLE_AUTOUPDATER=1', 'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1', 'BOTS_BOT=news', `BOTS_SOCK=${D}/_ctl/news/bots.sock`,
+  `CLAUDE_CONFIG_DIR=${D}/news/claude`, 'DISABLE_AUTOUPDATER=1', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1', 'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1', 'BOTS_BOT=news', `BOTS_SOCK=${D}/_ctl/news/bots.sock`,
 ].flatMap(e => ['--setenv', e]);
 const wrap = ['--', '/opt/bots/current/claude-wrap.sh', '-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'dontAsk',
   '--setting-sources', '', '--settings', `${D}/_ctl/news/policy.json`, '--append-system-prompt-file', `${D}/_ctl/news/system.md`,
-  '--strict-mcp-config', '--mcp-config', `${D}/_ctl/news/mcp.json`, '--model', 'sonnet', '--fallback-model', 'haiku', '--effort', 'medium'];
+  '--strict-mcp-config', '--mcp-config', `${D}/_ctl/news/mcp.json`, '--agents', `${D}/_ctl/news/agents.json`, '--model', 'opus', '--fallback-model', 'haiku', '--effort', 'medium'];
 
 test('runArgv full argv, new and resume', () => {
   assert.deepEqual(mk({}), [...head, ...props, ...env, ...wrap, '--session-id', 'sid-1', '-n', 'news 20261205080910-ab12']);
@@ -109,4 +109,10 @@ test('sre argv runs as the server user without sandbox props; ops is unchanged',
   assert.ok(ops.includes('--uid=bot-o1') && ops.includes('NoNewPrivileges=yes') && ops.includes('IPAddressDeny=::/0'));
   assert.equal(ops[ops.indexOf('--permission-mode') + 1], 'dontAsk');
   assert.ok(ops.includes('CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1') && !ops.some(x => x.startsWith('BOTS_TOKEN_FD')));
+});
+
+test('runArgv passes --agents except for draft', () => {
+  assert.ok(mk({}).includes('--agents'));
+  const d = runArgv({ bot: parseBot('b1', { description: 'x', preset: 'draft' }), run: { unit: 'bots-b1-20261205080910-ab12', sessionId: 's', resume: false, files }, cfg });
+  assert.ok(!d.includes('--agents'));
 });

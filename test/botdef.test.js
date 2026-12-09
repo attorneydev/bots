@@ -8,7 +8,7 @@ import { parseBot, loadBots, BotDefError } from '../lib/botdef.js';
 test('parseBot defaults', () => {
   const b = parseBot('news', { description: 'x' });
   assert.equal(b.preset, 'research');
-  assert.equal(b.model, 'sonnet');
+  assert.equal(b.model, 'opus');
   assert.equal(b.effort, 'medium');
   assert.equal(b.timeoutMin, 30);
   assert.equal(b.maxRunsPerHour, 6);

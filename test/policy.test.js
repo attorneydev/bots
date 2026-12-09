@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../lib/config.js';
 import { parseBot } from '../lib/botdef.js';
-import { policyFor, systemPromptFor, MCP_EMPTY } from '../lib/policy.js';
+import { policyFor, agentsFor, systemPromptFor, MCP_EMPTY } from '../lib/policy.js';
 
 const cfg = loadConfig({});
 
@@ -71,4 +71,16 @@ test('sre policy: bypassPermissions with guard --sre and deny rules; prompt is i
     autoMemoryDirectory: '/srv/apps/bots-data/oncall/memory',
     claudeMdExcludes: ['/srv/apps/CLAUDE.md', '**/CLAUDE.md'],
   });
+});
+
+test('Agent tool and agents: research+ops yes, draft no', () => {
+  const b = (preset) => parseBot('xbot', { description: 'x', preset });
+  assert.ok(policyFor(b('research'), cfg).permissions.allow.includes('Agent'));
+  assert.ok(policyFor(b('ops'), cfg).permissions.allow.includes('Agent'));
+  assert.ok(!policyFor(b('draft'), cfg).permissions.allow.includes('Agent'));
+  assert.equal(agentsFor(b('draft')), null);
+  for (const p of ['research', 'ops', 'sre']) {
+    const a = agentsFor(b(p));
+    assert.deepEqual([a.coder.model, a.coder.effort, a.reviewer.model, a.reviewer.effort], ['sonnet', 'medium', 'opus', 'high']);
+  }
 });
