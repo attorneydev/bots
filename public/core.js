@@ -35,13 +35,17 @@ export function icon(name, size = 20) {
 // <button data-icon="back"> gets its icon prepended.
 for (const n of document.querySelectorAll('[data-icon]')) n.prepend(icon(n.dataset.icon, +n.dataset.size || 22));
 
-// Schedule entry {freq, time, day?} as text: "Every day 09:00", "Every week Monday 09:00". Throws on a bad entry.
+// Schedule entry as text: "Every day 09:00", "Every week Monday 09:00". Takes a draft's {freq, time: "HH:MM", day?}
+// or the server's parsed {freq, hour, minute, day}. Throws on a bad entry.
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const FREQ = { hourly: 'Every hour', daily: 'Every day', weekly: 'Every week', monthly: 'Every month' };
 export function schedWhen(e) {
-  if (!e || typeof e !== 'object' || !FREQ[e.freq] || typeof e.time !== 'string') throw new Error('bad entry');
-  const at = e.freq === 'hourly' ? 'at :' + e.time.slice(3)
-    : (e.freq === 'weekly' ? (DAYS[e.day] ?? e.day) + ' ' : e.freq === 'monthly' ? 'day ' + e.day + ' ' : '') + e.time;
+  if (!e || typeof e !== 'object' || !FREQ[e.freq]) throw new Error('bad entry');
+  const p2 = n => String(n).padStart(2, '0');
+  const time = typeof e.time === 'string' ? e.time : Number.isInteger(e.minute) ? `${p2(e.hour ?? 0)}:${p2(e.minute)}` : null;
+  if (time === null) throw new Error('bad entry');
+  const at = e.freq === 'hourly' ? 'at :' + time.slice(3)
+    : (e.freq === 'weekly' ? (DAYS[e.day] ?? e.day) + ' ' : e.freq === 'monthly' ? 'day ' + e.day + ' ' : '') + time;
   return `${FREQ[e.freq]} ${at}`;
 }
 
