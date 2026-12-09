@@ -64,6 +64,7 @@ h1 { font:600 30px var(--head); letter-spacing:-.02em; margin:0; }
 .mon .l1 { display:flex; align-items:center; gap:6px; white-space:nowrap; min-height:30px; }
 .mon .l2 { padding-bottom:6px; }
 .mon b { color:var(--fg); font-weight:500; }
+.mon.stale { opacity:.45; } .mon.stale .dot { background:var(--mut); }
 .mon span { display:flex; align-items:center; gap:3px; }
 .dot { width:7px; height:7px; border-radius:50%; background:var(--run); flex:none; }
 .dot.pulse { animation:pulse 1.8s infinite; }

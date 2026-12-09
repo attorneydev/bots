@@ -1,6 +1,6 @@
 // Live server monitor chip in the bot list's status row (#mon); tap toggles the disk/network line. EventSource only while visible.
 const fmtBps = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB/s` : `${Math.round(n / 1024)} KB/s`;
-const STALE_MS = 10000;
+const STALE_MS = 12000; // two missed 5 s frames
 
 const chip = document.createElement('div'), l1 = document.createElement('div'), l2 = document.createElement('div');
 chip.className = 'mon'; l1.className = 'l1'; l2.className = 'l2'; chip.hidden = true; l2.hidden = true;
@@ -24,22 +24,23 @@ chip.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') 
 document.getElementById('mon').append(chip);
 
 let es = null, reopen = null, stale = null;
-const hide = () => { chip.hidden = true; };
+// Lost or late frames dim the last numbers instead of hiding the chip, so it does not blink away on a network hiccup.
+const dim = () => chip.classList.add('stale');
 const show = d => {
   cpuV.textContent = `%${Math.round(d.cpu)}`; ramV.textContent = `%${Math.round(d.mem)}`;
   degS.hidden = d.tempC == null; degV.textContent = d.tempC == null ? '' : `${Math.round(d.tempC)} °C`;
   l2.textContent = `Disk ${Math.round(d.disk)}% · ↓ ${fmtBps(d.rxBps)} ↑ ${fmtBps(d.txBps)}`;
-  chip.hidden = false;
+  chip.hidden = false; chip.classList.remove('stale');
   clearTimeout(stale);
-  stale = setTimeout(hide, STALE_MS); // numbers older than this are not shown as live
+  stale = setTimeout(dim, STALE_MS); // numbers older than this are not shown as live
 };
-const shut = () => { es?.close(); es = null; clearTimeout(reopen); clearTimeout(stale); hide(); };
+const shut = () => { es?.close(); es = null; clearTimeout(reopen); clearTimeout(stale); dim(); };
 const open = () => {
   if (es) return;
   es = new EventSource('/api/monitor');
   es.onmessage = e => { try { show(JSON.parse(e.data)); } catch { /* ignore bad frame */ } };
   es.onerror = () => {
-    hide();
+    dim();
     // A non-200 answer closes the EventSource for good: reopen it ourselves.
     if (es?.readyState === EventSource.CLOSED) {
       es.close(); es = null;
