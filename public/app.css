@@ -27,7 +27,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 a { color:var(--acc-t); }
 
 /* column: content never wider than 720px */
-.top, .statusrow, #pausedbar, #list, .sheet > * { width:100%; max-width:720px; margin-left:auto; margin-right:auto; }
+.top, #pausedbar, #list, .sheet > * { width:100%; max-width:720px; margin-left:auto; margin-right:auto; }
 
 /* buttons */
 button { font:inherit; font-weight:500; color:var(--fg); background:var(--surface); border:1px solid var(--line); border-radius:999px;
@@ -56,16 +56,17 @@ textarea.instr { min-height:60vh; font-family:ui-monospace, monospace; font-size
 input::placeholder, textarea::placeholder { color:var(--faint); }
 
 /* home */
-.top { display:flex; align-items:center; justify-content:space-between; padding:14px 8px 4px 20px; }
-.top .acts { display:flex; align-items:center; gap:4px; }
+.top { display:flex; align-items:center; gap:8px; padding:14px 8px 12px 20px; }
+.top .acts { display:flex; align-items:center; gap:4px; margin-left:auto; flex:none; }
 .top button.pri { min-height:36px; height:36px; padding:0 14px; font-size:14px; gap:6px; position:relative; }
 .top button.pri::after { content:""; position:absolute; inset:-4px 0; } /* 44px touch target */
 #pausedbar { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 #pausedbar button { min-height:34px; height:34px; font-size:13px; padding:0 12px; flex:none; }
 h1 { font:600 30px var(--head); letter-spacing:-.02em; margin:0; }
-.statusrow { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:4px 16px 8px; }
-#mon { min-height:44px; display:flex; align-items:center; max-width:100%; }
-#all { margin-left:auto; }
+#mon { min-height:44px; display:flex; align-items:center; min-width:0; }
+@media (max-width:440px) { .top button.pri { width:36px; padding:0; } .top button.pri .lbl { display:none; } }
+.top .mon { font-size:12px; padding:0 8px; }
+.top .mon .l2 { position:absolute; top:calc(100% + 6px); left:0; z-index:2; white-space:nowrap; padding:8px 12px; background:var(--surface); border:1px solid var(--line); border-radius:12px; }
 .mon { position:relative; display:flex; flex-direction:column; justify-content:center; gap:4px; min-height:32px; padding:0 9px; border-radius:16px; cursor:pointer;
        background:var(--surface); border:1px solid var(--line2); font-size:12.5px; color:var(--mut); font-variant-numeric:tabular-nums; }
 .mon::after { content:""; position:absolute; inset:-6px 0; }

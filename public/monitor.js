@@ -1,4 +1,4 @@
-// Live server monitor chip in the bot list's status row (#mon); tap toggles the disk/network line. EventSource only while visible.
+// Live server monitor chip in the home header (#mon); tap toggles the disk/network line. EventSource only while visible.
 const fmtBps = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB/s` : `${Math.round(n / 1024)} KB/s`;
 const STALE_MS = 12000; // two missed 5 s frames
 
@@ -10,7 +10,8 @@ const part = (label, lead) => {
   s.append(label, b); l1.append(s);
   return [s, b];
 };
-const [, cpuV] = part('CPU ', true), [, ramV] = part('RAM '), [degS, degV] = part('');
+const [, cpuV] = part('CPU ', true), [ramS, ramV] = part(''), [degS, degV] = part('');
+ramS.title = 'RAM used';
 chip.append(l1, l2);
 chip.setAttribute('role', 'button');
 chip.setAttribute('aria-expanded', 'false');
@@ -27,8 +28,8 @@ let es = null, reopen = null, stale = null;
 // Lost or late frames dim the last numbers instead of hiding the chip, so it does not blink away on a network hiccup.
 const dim = () => chip.classList.add('stale');
 const show = d => {
-  cpuV.textContent = `%${Math.round(d.cpu)}`; ramV.textContent = `%${Math.round(d.mem)}`;
-  degS.hidden = d.tempC == null; degV.textContent = d.tempC == null ? '' : `${Math.round(d.tempC)} °C`;
+  cpuV.textContent = `${Math.round(d.cpu)}%`; ramV.textContent = `${d.memGB.toFixed(1)} GB`;
+  degS.hidden = d.tempC == null; degV.textContent = d.tempC == null ? '' : `${Math.round(d.tempC)}°`;
   l2.textContent = `Disk ${Math.round(d.disk)}% · ↓ ${fmtBps(d.rxBps)} ↑ ${fmtBps(d.txBps)}`;
   chip.hidden = false; chip.classList.remove('stale');
   clearTimeout(stale);
