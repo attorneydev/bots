@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B0D12">
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,11 +13,10 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header class="top"><h1>Botlar</h1><button id="more" class="icon-btn" aria-label="Menü" data-icon="dots"></button></header>
-<div class="statusrow"><div id="mon"></div><button id="all" class="pill"></button></div>
-<div class="banner warn" id="pausedbar" role="status" hidden>Tüm botlar duraklatıldı. Zamanlanmış işler bekliyor.</div>
+<header class="top"><h1>Botlar</h1><div class="acts"><button id="newbot" class="pri" data-icon="plus" data-size="14">Yeni bot</button><button id="more" class="icon-btn" aria-label="Menü" data-icon="dots"></button></div></header>
+<div class="statusrow"><div id="mon"></div></div>
+<div class="banner warn" id="pausedbar" role="status" hidden><span>Tüm botlar duraklatıldı. Zamanlanmış işler bekliyor.</span><button id="unpause">Devam ettir</button></div>
 <main id="list"></main>
-<div class="dock"><button id="newbot" class="pri big" data-icon="plus" data-size="18">Yeni bot</button></div>
 
 <div class="sheet" id="chat">
   <header class="bar"><button id="back" class="icon-btn" aria-label="Geri" data-icon="back"></button>

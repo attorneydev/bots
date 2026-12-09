@@ -1,5 +1,5 @@
-// New-bot builder: menu entry + a card under builder messages that carry a ```bot-draft block.
-import { $, el, api, menu, hooks, nav, icon } from './core.js';
+// New-bot builder: header button + a card under builder messages that carry a ```bot-draft block.
+import { $, el, api, hooks, nav, icon } from './core.js';
 import { extractDraft } from './draft.js';
 
 const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
@@ -82,5 +82,4 @@ hooks.botMessage.push((run, b) => {
 });
 
 const newBot = () => { nav.openChat('builder'); $('newses').checked = true; };
-menu('Yeni bot', newBot);
 $('newbot').onclick = newBot;

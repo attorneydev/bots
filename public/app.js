@@ -44,9 +44,6 @@ async function loadList() {
 
 function renderList() {
   const list = $('list'); list.replaceChildren();
-  const all = $('all');
-  all.replaceChildren(icon(state.paused ? 'play' : 'pause', 12), state.paused ? 'Hepsini başlat' : 'Hepsini durdur');
-  all.classList.toggle('warn', !!state.paused);
   $('pausedbar').hidden = !state.paused;
   for (const e of state.errors || []) list.append(el('div', 'banner', e.name + ': ' + e.error));
   for (const n of state.notices || []) list.append(el('div', 'banner warn', n));
@@ -60,7 +57,7 @@ function renderList() {
     row.append(avatar(b.name), body); list.append(row);
   }
 }
-$('all').onclick = async () => { try { await api(state?.paused ? '/unpause' : '/pause', {}); } catch (e) { alert(e.message); } loadList(); };
+$('unpause').onclick = async () => { try { await api('/unpause', {}); } catch (e) { alert(e.message); } loadList(); };
 setInterval(() => { if (!cur && !document.hidden) loadList(); }, 10000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) cur ? loadChat() : loadList(); });
 

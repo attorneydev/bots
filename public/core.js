@@ -20,6 +20,7 @@ const ICONS = {
   clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', 2], check: ['M5 12.5l4.5 4.5L19 7.5', 2.4],
   tool: ['M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-2.4z', 2],
   spark: ['M12 3l2.2 5.3L20 9l-4.4 3.9L17 19l-5-3-5 3 1.4-6.1L4 9l5.8-.7z', 2],
+  bell: ['M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9zM10 20a2 2 0 0 0 4 0', 2],
   trash: ['M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6', 2],
 };
 export function icon(name, size = 20) {
@@ -34,7 +35,7 @@ export function icon(name, size = 20) {
 for (const n of document.querySelectorAll('[data-icon]')) n.prepend(icon(n.dataset.icon, +n.dataset.size || 22));
 
 // Avatar colour pairs [background, letter]; picked by a stable hash of the bot name.
-const PAIRS = [['#20264A', '#A5AEFF'], ['#12332D', '#6EE7B7'], ['#3A2412', '#FDBA74'], ['#2B2140', '#C4B5FD']];
+const PAIRS = [['#1A1A1A', '#E5E5E5'], ['#141414', '#D4D4D4'], ['#202020', '#F5F5F5'], ['#171717', '#BDBDBD']];
 export function paintAvatar(node, name) {
   let h = 0;
   for (const c of name) h = (Math.imul(h, 31) + c.codePointAt(0)) >>> 0;
