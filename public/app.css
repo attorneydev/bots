@@ -65,16 +65,18 @@ input::placeholder, textarea::placeholder { color:var(--faint); }
 h1 { font:600 30px var(--head); letter-spacing:-.02em; margin:0; }
 #mon { min-height:44px; display:flex; align-items:center; min-width:0; }
 @media (max-width:440px) { .top button.pri { width:36px; padding:0; } .top button.pri .lbl { display:none; } }
-.top .mon { font-size:12px; padding:0 8px; }
-.top .mon .l2 { position:absolute; top:calc(100% + 6px); left:0; z-index:2; white-space:nowrap; padding:8px 12px; background:var(--surface); border:1px solid var(--line); border-radius:12px; }
+.top .mon { font-size:11.5px; padding:0 6px; background:transparent; border:0; }
+.top .mon .l2 { position:absolute; top:calc(100% + 4px); left:50%; transform:translateX(-50%); z-index:2; display:grid; grid-template-columns:auto auto; gap:7px 18px;
+  padding:12px 16px; background:var(--bubble); border-radius:14px; box-shadow:0 12px 32px rgba(0,0,0,.6); white-space:nowrap; font-size:12.5px; }
+.top .mon .l2 b { text-align:right; }
+.mon em { font-style:normal; color:var(--faint); }
 .mon { position:relative; display:flex; flex-direction:column; justify-content:center; gap:4px; min-height:32px; padding:0 9px; border-radius:16px; cursor:pointer;
        background:var(--surface); border:1px solid var(--line2); font-size:12.5px; color:var(--mut); font-variant-numeric:tabular-nums; }
 .mon::after { content:""; position:absolute; inset:-6px 0; }
-.mon .l1 { display:flex; align-items:center; gap:6px; white-space:nowrap; min-height:30px; }
-.mon .l2 { padding-bottom:6px; }
+.mon .l1 { display:flex; align-items:center; gap:9px; white-space:nowrap; min-height:30px; }
 .mon b { color:var(--fg); font-weight:500; }
 .mon.stale { opacity:.45; } .mon.stale .dot { background:var(--mut); }
-.mon span { display:flex; align-items:center; gap:3px; }
+.mon .l1 span { display:flex; align-items:center; gap:4px; }
 .dot { width:7px; height:7px; border-radius:50%; background:var(--run); flex:none; }
 .dot.pulse { animation:pulse 1.8s infinite; }
 #pausedbar { margin-bottom:10px; width:calc(100% - 32px); }

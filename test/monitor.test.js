@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { EventEmitter } from 'node:events';
-import { cpuPct, memPct, memGB, netBps, tempC, createMonitorFeature } from '../lib/monitor.js';
+import { cpuPct, memPct, memGB, memTotalGB, netBps, tempC, createMonitorFeature } from '../lib/monitor.js';
 
 // Captured from this host (/proc/stat first line, /proc/meminfo, /proc/net/dev); STAT2 is STAT1 plus a
 // hand-set delta with non-zero guest columns (guest is already inside user/nice: must not count twice).
@@ -23,7 +23,7 @@ test('cpuPct: busy share of the delta, guest columns not double counted', () => 
   assert.equal(cpuPct(STAT1, STAT1), 0);
 });
 test('memPct uses MemAvailable', () => assert.equal(memPct(MEM), 20.8));
-test('memGB is used RAM in GiB; bad input is 0', () => { assert.ok(memGB(MEM) > 0); assert.equal(memGB(''), 0); assert.equal(memGB('MemTotal: 10 kB\nMemAvailable: 20 kB'), 0); });
+test('memGB is used RAM in GiB; bad input is 0', () => { assert.ok(memGB(MEM) > 0); assert.equal(memGB(''), 0); assert.equal(memGB('MemTotal: 10 kB\nMemAvailable: 20 kB'), 0); assert.ok(memTotalGB(MEM) > memGB(MEM)); });
 test('netBps sums physical interfaces only (not lo, docker*, veth*, br-*, tailscale*)', () => {
   // enx +7000/+2000 over 2 s; docker0 +1000 is virtual and ignored
   assert.deepEqual(netBps(NET1, NET2, 2), { rxBps: 3500, txBps: 1000 });
@@ -71,7 +71,7 @@ test('timer starts with first client, stops with last; fan-out to every client',
   fire();
   for (const c of [a, b]) {
     const last = frames(c).at(-1);
-    assert.deepEqual(Object.keys(last), ['cpu', 'mem', 'memGB', 'disk', 'rxBps', 'txBps', 'tempC']);
+    assert.deepEqual(Object.keys(last), ['cpu', 'mem', 'memGB', 'memTotalGB', 'disk', 'rxBps', 'txBps', 'tempC']);
     assert.equal(last.mem, 20.8); assert.equal(last.tempC, 50); assert.equal(last.disk, 12.3);
   }
   a.req.emit('close'); assert.equal(clears(), 0);
