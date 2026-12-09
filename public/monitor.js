@@ -11,9 +11,10 @@ const part = label => {
   s.append(b); chip.append(s);
   return [s, b];
 };
-// 3 columns x 2 rows, filled row by row
+// 3 columns x 2 rows, filled row by row; the network cell spans the last two columns
 const [, cpuV] = part('CPU'), [, ramV] = part('RAM'), [, degV] = part('');
-const [, diskV] = part('Disk'), [, downV] = part('↓'), [, upV] = part('↑');
+const [, diskV] = part('Disk'), [net, downV] = part('↓');
+const upV = mk('b'); net.append(mk('em', 'up', '↑'), upV); net.className = 'net'; // download and upload share one cell
 document.getElementById('mon').append(chip);
 
 let es = null, reopen = null, stale = null;

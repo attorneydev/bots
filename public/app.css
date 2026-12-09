@@ -69,6 +69,7 @@ h1 { font:600 30px/1 var(--head); letter-spacing:-.02em; margin:0; }
   padding:0 2px; color:var(--mut); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .top .mon span { display:flex; align-items:center; gap:3px; }
 .mon em { font-style:normal; color:var(--faint); }
+.top .mon .net { grid-column:span 2; } .mon em.up { margin-left:6px; }
 .mon b { color:var(--fg); font-weight:500; }
 .mon.stale { opacity:.45; }
 .dot { width:7px; height:7px; border-radius:50%; background:var(--run); flex:none; }
