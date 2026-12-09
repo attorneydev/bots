@@ -1,8 +1,8 @@
-// Push notifications screen: menu "Bildirimler".
+// Push notifications screen: menu "Notifications".
 import { el, api, menu, sheet, icon } from './core.js';
 
 const b64uToBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-const WHEN = ['Bir bot sana mesaj gönderdiğinde', 'Bir çalışma hata verip yarıda kaldığında', 'Kullanım limiti dolduğunda', 'Gece işi bittiğinde'];
+const WHEN = ['When a bot sends you a message', 'When a run fails and stops midway', 'When the usage limit is reached', 'When the night job finishes'];
 
 function hero(on, title, sub) {
   const h = el('section', 'phero'), ring = el('div', on ? 'ring on' : 'ring');
@@ -15,16 +15,16 @@ function whenList() {
   const box = el('section', 'pwhen');
   const g = el('div', 'group');
   for (const t of WHEN) { const r = el('div', 'grow'); r.append(el('span', 'bullet'), t); g.append(r); }
-  box.append(el('div', 'cap', 'Ne zaman bildirim gelir'), g);
+  box.append(el('div', 'cap', 'When you get notified'), g);
   return box;
 }
 
 async function render(s) {
   const m = s.main;
-  m.replaceChildren(el('div', 'hint', 'Yükleniyor…'));
-  const note = el('p', 'pnote', 'iPhone\'da bildirimler yalnız ana ekrana eklenen uygulamada çalışır.');
+  m.replaceChildren(el('div', 'hint', 'Loading…'));
+  const note = el('p', 'pnote', 'On iPhone, notifications only work in an app added to the Home Screen.');
   if (!('PushManager' in window) || !('serviceWorker' in navigator)) {
-    return m.replaceChildren(hero(false, 'Önce ana ekrana ekle', 'Paylaş › Ana Ekrana Ekle ile uygulamayı ekle, sonra buradan aç.'), whenList(), note);
+    return m.replaceChildren(hero(false, 'Add to Home Screen first', 'Add the app with Share › Add to Home Screen, then open it from there.'), whenList(), note);
   }
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.getSubscription();
@@ -36,11 +36,11 @@ async function render(s) {
   const group = el('div', 'group');
   const row = el('label', 'grow toggle-row');
   const sw = el('span', 'sw'), box = el('input'), knob = el('span');
-  box.type = 'checkbox'; box.checked = !!sub; box.disabled = denied; box.setAttribute('aria-label', 'Bu cihazda bildirimler');
-  sw.append(box, knob); row.append(el('span', null, 'Bu cihazda bildirimler'), sw);
+  box.type = 'checkbox'; box.checked = !!sub; box.disabled = denied; box.setAttribute('aria-label', 'Notifications on this device');
+  sw.append(box, knob); row.append(el('span', null, 'Notifications on this device'), sw);
   box.onchange = run(async () => {
     if (box.checked) {
-      if (await Notification.requestPermission() !== 'granted') throw new Error('İzin verilmedi');
+      if (await Notification.requestPermission() !== 'granted') throw new Error('Permission not granted');
       const { key } = await api('/push/key');
       const ps = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(key) });
       await api('/push/subscribe', ps.toJSON());
@@ -48,18 +48,18 @@ async function render(s) {
   });
   group.append(row);
   if (sub) {
-    const test = el('button', 'grow link-row'); test.append(el('span', null, 'Test bildirimi gönder'), icon('chev', 18));
+    const test = el('button', 'grow link-row'); test.append(el('span', null, 'Send test notification'), icon('chev', 18));
     test.onclick = async () => {
       err.textContent = ''; test.disabled = true;
-      try { await api('/push/test', {}); test.firstChild.textContent = 'Gönderildi'; } catch (e) { err.textContent = e.message; }
-      setTimeout(() => { test.firstChild.textContent = 'Test bildirimi gönder'; test.disabled = false; }, 2000);
+      try { await api('/push/test', {}); test.firstChild.textContent = 'Sent'; } catch (e) { err.textContent = e.message; }
+      setTimeout(() => { test.firstChild.textContent = 'Send test notification'; test.disabled = false; }, 2000);
     };
     group.append(test);
   }
-  const head = denied ? hero(false, 'İzin engellendi', 'Ayarlar › Bildirimler bölümünden bu uygulamaya izin ver.')
-    : sub ? hero(true, 'Bildirimler açık', 'Bu cihaz botlardan bildirim alıyor.')
-      : hero(false, 'Bildirimler kapalı', 'Açınca botların mesajları ve hatalar bu cihaza gelir.');
+  const head = denied ? hero(false, 'Permission blocked', 'Allow this app in Settings › Notifications.')
+    : sub ? hero(true, 'Notifications on', 'This device receives notifications from bots.')
+      : hero(false, 'Notifications off', 'Turn on to get bot messages and errors on this device.');
   m.replaceChildren(head, group, err, whenList(), note);
 }
 
-menu('Bildirimler', () => { const s = sheet('push', 'Bildirimler'); s.open(); render(s).catch(e => { s.main.textContent = e.message; }); });
+menu('Notifications', () => { const s = sheet('push', 'Notifications'); s.open(); render(s).catch(e => { s.main.textContent = e.message; }); });

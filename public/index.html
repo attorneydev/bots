@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -9,38 +9,38 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'">
-<title>Botlar</title>
+<title>Bots</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header class="top"><h1>Botlar</h1><div id="mon"></div><div class="acts"><button id="newbot" class="pri" data-icon="plus" data-size="14" aria-label="Yeni bot"><span class="lbl">Yeni bot</span></button><button id="more" class="icon-btn" aria-label="Menü" data-icon="dots"></button></div></header>
-<div class="banner warn" id="pausedbar" role="status" hidden><span>Tüm botlar duraklatıldı. Zamanlanmış işler bekliyor.</span><button id="unpause">Devam ettir</button></div>
+<header class="top"><h1>Bots</h1><div id="mon"></div><div class="acts"><button id="newbot" class="pri" data-icon="plus" data-size="14" aria-label="New bot"><span class="lbl">New bot</span></button><button id="more" class="icon-btn" aria-label="Menu" data-icon="dots"></button></div></header>
+<div class="banner warn" id="pausedbar" role="status" hidden><span>All bots are paused. Scheduled jobs are waiting.</span><button id="unpause">Resume</button></div>
 <main id="list"></main>
 
 <div class="sheet" id="chat">
-  <header class="bar"><button id="back" class="icon-btn" aria-label="Geri" data-icon="back"></button>
+  <header class="bar"><button id="back" class="icon-btn" aria-label="Back" data-icon="back"></button>
     <div class="av sm" id="cav" aria-hidden="true"></div>
     <div class="who"><b id="ctitle"></b><div class="stat" id="cstat"></div></div>
-    <label class="sw" title="Duraklat"><input type="checkbox" id="pause" aria-label="Duraklat"><span></span></label></header>
+    <label class="sw" title="Pause"><input type="checkbox" id="pause" aria-label="Pause"><span></span></label></header>
   <div id="msgs"></div>
   <div class="composer">
     <div class="opts">
-      <label class="toggle"><input type="checkbox" id="newses"><span data-icon="plus" data-size="13"> Yeni sohbet</span></label>
-      <span class="hint">Talimat değişiklikleri yeni sohbette geçerli olur</span>
+      <label class="toggle"><input type="checkbox" id="newses"><span data-icon="plus" data-size="13"> New chat</span></label>
+      <span class="hint">Instruction changes apply in a new chat</span>
     </div>
     <button class="mini" id="chip" hidden></button>
     <div class="err-text" id="cerr"></div>
     <div class="send">
-      <textarea id="text" rows="1" maxlength="20000" placeholder="Mesaj yaz…" aria-label="Mesaj"></textarea>
-      <button class="round danger" id="stop" aria-label="Durdur" data-icon="stop" data-size="16" hidden></button>
-      <button class="round pri" id="send" aria-label="Gönder" data-icon="send"></button>
+      <textarea id="text" rows="1" maxlength="20000" placeholder="Write a message…" aria-label="Message"></textarea>
+      <button class="round danger" id="stop" aria-label="Stop" data-icon="stop" data-size="16" hidden></button>
+      <button class="round pri" id="send" aria-label="Send" data-icon="send"></button>
     </div>
   </div>
 </div>
 
 <div class="sheet" id="run">
-  <header class="bar"><button id="rback" class="icon-btn" aria-label="Geri" data-icon="back"></button><b class="title" id="rtitle"></b></header>
-  <main><h2>Prompt</h2><pre id="rprompt"></pre><h2>Olaylar</h2><div id="revents"></div></main>
+  <header class="bar"><button id="rback" class="icon-btn" aria-label="Back" data-icon="back"></button><b class="title" id="rtitle"></b></header>
+  <main><h2>Prompt</h2><pre id="rprompt"></pre><h2>Events</h2><div id="revents"></div></main>
 </div>
 
 <script type="module" src="app.js"></script>

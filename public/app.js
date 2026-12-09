@@ -1,44 +1,44 @@
 import { renderMarkdown } from './md.js';
 import { $, el, api, enc, when, hooks, nav, icon, avatar, paintAvatar } from './core.js';
 
-const STATUS = { queued: 'sırada', running: 'çalışıyor…', done: 'bitti', error: 'hata', stopped: 'durduruldu', interrupted: 'yarıda kaldı', gone: 'oturum yok', limited: 'limit doldu' };
-const REASON = { unknown_bot: 'Bot bulunamadı', paused: 'Duraklatıldı', queue_full: 'Kuyruk dolu', breaker: 'Bot geçici olarak durduruldu (saatlik çalışma sınırı doldu)', bad_reply: 'Yanıtlanan mesaj geçersiz' };
+const STATUS = { queued: 'queued', running: 'running…', done: 'done', error: 'error', stopped: 'stopped', interrupted: 'interrupted', gone: 'session gone', limited: 'limit reached' };
+const REASON = { unknown_bot: 'Bot not found', paused: 'Paused', queue_full: 'Queue full', breaker: 'Bot temporarily stopped (hourly run limit reached)', bad_reply: 'Reply target is invalid' };
 
 let lastSig = null; // renderChat skips a rebuild when nothing changed (keeps hook-added inputs and focus)
 let drawn = new Set(), forceEnd = false; // run ids already on screen (no re-animation); scroll to end after own send
 let state = null, cur = null, replyTo = null, es = null, chatTimer = null;
 
-// ---- Botlar list
-const clock = iso => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-// Short last-activity stamp: time today, "Dün", else day + month.
+// ---- Bots list
+const clock = iso => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+// Short last-activity stamp: time today, "Yesterday", else day + month.
 function short(iso) {
   if (!iso) return '';
   const d = new Date(iso), day = x => new Date(x).setHours(0, 0, 0, 0), diff = Math.round((day(Date.now()) - day(d)) / 864e5);
-  return diff === 0 ? clock(iso) : diff === 1 ? 'Dün' : d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+  return diff === 0 ? clock(iso) : diff === 1 ? 'Yesterday' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 const dayKey = iso => new Date(iso).toDateString();
 function dayLabel(iso) {
   const diff = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5);
-  return diff === 0 ? 'Bugün' : diff === 1 ? 'Dün' : new Date(iso).toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
+  return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : new Date(iso).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 const stat = (cls, text, dot) => { const s = el('div', 'stat ' + cls); if (dot) s.append(el('i', 'dot ' + dot)); s.append(text); return s; };
 
 // Status line of a bot row: running > queued > error/limit (paused is a prefix) > paused > next scheduled run.
 function statusLine(b) {
   const last = b.lastRun?.status;
-  if (b.status === 'running') return stat('run', 'çalışıyor', 'pulse');
-  if (b.status === 'queued') return stat('run', 'sırada', 'pulse');
-  const paused = b.status === 'paused' ? 'duraklatıldı · ' : '';
-  if (last === 'error' || last === 'gone') return stat('err', paused + STATUS[last] + ' · son: ' + when(b.lastRun.createdAt), 'err');
-  if (last === 'limited') return stat('warn', paused + STATUS.limited + ' · son: ' + when(b.lastRun.createdAt), 'warn');
-  if (paused) return stat('mut', 'duraklatıldı');
+  if (b.status === 'running') return stat('run', 'running', 'pulse');
+  if (b.status === 'queued') return stat('run', 'queued', 'pulse');
+  const paused = b.status === 'paused' ? 'paused · ' : '';
+  if (last === 'error' || last === 'gone') return stat('err', paused + STATUS[last] + ' · last: ' + when(b.lastRun.createdAt), 'err');
+  if (last === 'limited') return stat('warn', paused + STATUS.limited + ' · last: ' + when(b.lastRun.createdAt), 'warn');
+  if (paused) return stat('mut', 'paused');
   if (!b.nextRun) return null;
-  const s = stat('', 'sonraki: ' + when(b.nextRun)); s.prepend(icon('clock', 12));
+  const s = stat('', 'next: ' + when(b.nextRun)); s.prepend(icon('clock', 12));
   return s;
 }
 
 async function loadList() {
-  try { state = await api('/state'); } catch (e) { $('list').replaceChildren(el('div', 'banner', 'Hata: ' + e.message)); return; }
+  try { state = await api('/state'); } catch (e) { $('list').replaceChildren(el('div', 'banner', 'Error: ' + e.message)); return; }
   try { renderList(); } catch (e) { console.error(e); }
 }
 
@@ -47,7 +47,7 @@ function renderList() {
   $('pausedbar').hidden = !state.paused;
   for (const e of state.errors || []) list.append(el('div', 'banner', e.name + ': ' + e.error));
   for (const n of state.notices || []) list.append(el('div', 'banner warn', n));
-  if (!state.bots.length) list.append(el('div', 'empty', 'Henüz bot yok'));
+  if (!state.bots.length) list.append(el('div', 'empty', 'No bots yet'));
   for (const b of state.bots) {
     const row = el('a', 'brow'), body = el('div', 'body'), top = el('div', 'l1');
     row.href = '#bot=' + enc(b.name); row.onclick = ev => { ev.preventDefault(); openChat(b.name); };
@@ -69,7 +69,7 @@ function addEvent(box, e) {
     t.raw += (t.raw ? '\n\n' : '') + e.text; t.innerHTML = renderMarkdown(t.raw); // renderMarkdown escapes first
   } else if (e.type === 'tool') box.append(el('div', 'line', '▸ ' + e.name + ' ' + e.input));
   else if (e.type === 'tool_result') box.append(el('div', 'line' + (e.isError ? ' err' : ''), '◂ ' + e.text.replace(/\s+/g, ' ').slice(0, 160)));
-  else if (e.type === 'result' && e.isError) box.append(el('div', 'line err', 'hata: ' + (e.text || e.subtype)));
+  else if (e.type === 'result' && e.isError) box.append(el('div', 'line err', 'error: ' + (e.text || e.subtype)));
 }
 
 function closeStream() { if (es) es.close(); es = null; }
@@ -92,9 +92,9 @@ function stream(run, box) {
 // One compact chip per finished run: opens the run detail sheet (tool events live there).
 function toolChip(run) {
   const secs = run.startedAt && run.endedAt ? Math.max(0, Math.round((Date.parse(run.endedAt) - Date.parse(run.startedAt)) / 1000)) : null;
-  const dur = secs == null ? '' : secs >= 60 ? ` · ${Math.floor(secs / 60)} dk ${secs % 60} sn` : ` · ${secs} sn`;
-  const txt = (run.numTurns != null ? run.numTurns + ' adım' : 'Ayrıntı') + dur;
-  const b = el('button', 'toolchip'); b.setAttribute('aria-label', 'Çalışma ayrıntısını göster: ' + txt);
+  const dur = secs == null ? '' : secs >= 60 ? ` · ${Math.floor(secs / 60)} min ${secs % 60} s` : ` · ${secs} s`;
+  const txt = (run.numTurns != null ? run.numTurns + ' steps' : 'Details') + dur;
+  const b = el('button', 'toolchip'); b.setAttribute('aria-label', 'Show run details: ' + txt);
   b.append(icon('tool', 14), txt, icon('chev', 12));
   b.onclick = () => openRun(run);
   return b;
@@ -104,14 +104,14 @@ function toolChip(run) {
 function under(run) {
   const m = el('div', 'under');
   m.append(el('span', null, clock(run.endedAt || run.createdAt) + ' · ' + (STATUS[run.status] || run.status) + (run.costUsd != null ? ' · $' + run.costUsd.toFixed(3) : '')));
-  const r = el('button', 'mini', 'Yanıtla'); r.onclick = () => { replyTo = run.id; showChip(); $('text').focus(); };
+  const r = el('button', 'mini', 'Reply'); r.onclick = () => { replyTo = run.id; showChip(); $('text').focus(); };
   m.append(r);
   return m;
 }
 
 function showChip() {
   $('chip').hidden = !replyTo;
-  $('chip').textContent = replyTo ? '↩ Yanıt: ' + replyTo + ' (iptal için dokun)' : '';
+  $('chip').textContent = replyTo ? '↩ Reply: ' + replyTo + ' (tap to cancel)' : '';
 }
 $('chip').onclick = () => { replyTo = null; showChip(); };
 
@@ -127,8 +127,8 @@ function renderChat(d) {
   $('ctitle').textContent = d.bot.name; paintAvatar($('cav'), d.bot.name);
   const busy = d.bot.status === 'running' || d.bot.status === 'queued';
   $('cstat').className = 'stat ' + (busy ? 'run' : 'mut');
-  $('cstat').replaceChildren(...(busy ? [el('i', 'dot pulse'), 'çalışıyor']
-    : [d.bot.status === 'paused' ? 'duraklatıldı' : 'boşta' + (d.bot.nextRun ? ' · sonraki: ' + when(d.bot.nextRun) : '')]));
+  $('cstat').replaceChildren(...(busy ? [el('i', 'dot pulse'), 'running']
+    : [d.bot.status === 'paused' ? 'paused' : 'idle' + (d.bot.nextRun ? ' · next: ' + when(d.bot.nextRun) : '')]));
   $('pause').checked = d.bot.status === 'paused'; // always: resets the switch after a failed toggle
   $('pause').disabled = !!state?.paused; // global pause-all: lift it with the main button
   const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status])]);
@@ -149,7 +149,7 @@ function renderChat(d) {
     const b = el('div', 'turn' + fresh);
     if (run.status === 'queued' || run.status === 'running') {
       const lv = el('div', 'bubble bot live'), dots = el('div', 'typing');
-      dots.setAttribute('role', 'status'); dots.setAttribute('aria-label', 'Bot yazıyor'); dots.append(el('i'), el('i'), el('i'));
+      dots.setAttribute('role', 'status'); dots.setAttribute('aria-label', 'Bot is typing'); dots.append(el('i'), el('i'), el('i'));
       b.append(lv, dots, el('div', 'under', STATUS[run.status]));
       if (!active || (run.status === 'running' && active.status !== 'running')) { active = run; live = lv; }
     }
@@ -164,7 +164,7 @@ function renderChat(d) {
     }
     box.append(b);
   }
-  if (!runs.length) box.append(el('div', 'empty', 'Henüz mesaj yok'));
+  if (!runs.length) box.append(el('div', 'empty', 'No messages yet'));
   if (active) stream(active, live); else closeStream();
   $('stop').hidden = !active; $('stop').onclick = active ? () => api(`/runs/${enc(active.bot)}/${enc(active.id)}/stop`, {}).catch(e => alert(e.message)) : null;
   if (atEnd || forceEnd) box.scrollTop = box.scrollHeight;
@@ -198,7 +198,7 @@ $('send').onclick = async () => {
     await api(`/bots/${enc(cur)}/messages`, body);
     $('text').value = ''; grow(); $('newses').checked = false; replyTo = null; showChip();
     forceEnd = true; try { await loadChat(); } finally { forceEnd = false; }
-  } catch (e) { $('cerr').textContent = 'Hata: ' + (REASON[e.message] || e.message); }
+  } catch (e) { $('cerr').textContent = 'Error: ' + (REASON[e.message] || e.message); }
   $('send').disabled = false;
 };
 $('pause').onchange = async () => {

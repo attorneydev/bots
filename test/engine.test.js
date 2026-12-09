@@ -578,7 +578,7 @@ test('usage limit: status, one notice with a bot, hold, resume retry after the h
   await t.finish(1, LIMIT); // a second limited run inside the hold: no second notice, hold not moved
   await until(() => t.status('beta', b.run.id) === 'limited');
   assert.equal(t.engine.health().limitedUntil, '2026-12-06T10:30:00.000Z');
-  assert.deepEqual(t.engine.notices(), ["Kullanım limiti doldu; botlar 10:30'de devam edecek."]);
+  assert.deepEqual(t.engine.notices(), ["Usage limit reached; bots resume at 10:30."]);
   const notes = t.engine.notifications();
   assert.deepEqual(notes.map((n) => [n.bot, n.text]), [['alpha', 'Usage limit reached; bots wait until 10:30.']]);
   const retryId = t.engine.runView('alpha', a.run.id).retriedBy;

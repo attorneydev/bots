@@ -1,7 +1,7 @@
-// "Botları yönet": trash active bots, restore or permanently delete trashed ones.
+// "Manage bots": trash active bots, restore or permanently delete trashed ones.
 import { el, api, enc, when, menu, sheet, icon } from './core.js';
 
-const s = sheet('trash-manage', 'Botları yönet');
+const s = sheet('trash-manage', 'Manage bots');
 const err = el('div', 'err-text');
 
 const NAME_RE = /^[a-z][a-z0-9-]{0,30}[a-z0-9]$/;
@@ -28,7 +28,7 @@ function card(name, sub, buttons) {
 // label: text, or an icon node (then it is the trash button)
 function btn(label, cls, fn) {
   const b = el('button', cls, typeof label === 'string' ? label : null); b.onclick = fn;
-  if (typeof label !== 'string') { b.append(label); b.setAttribute('aria-label', 'Çöpe at'); b.title = 'Çöpe at'; }
+  if (typeof label !== 'string') { b.append(label); b.setAttribute('aria-label', 'Move to trash'); b.title = 'Move to trash'; }
   return b;
 }
 
@@ -36,22 +36,22 @@ async function render() {
   let st, trash;
   try { [st, trash] = await Promise.all([api('/state'), api('/trash')]); } catch (e) { err.textContent = e.message; s.main.replaceChildren(err); return; }
   const list = el('div');
-  list.append(err, el('div', 'hint', 'Aktif botlar'));
-  const active = [...st.bots, ...(st.errors || []).filter(e => NAME_RE.test(e.name)).map(e => ({ name: e.name, description: 'Tanım okunamıyor' }))];
+  list.append(err, el('div', 'hint', 'Active bots'));
+  const active = [...st.bots, ...(st.errors || []).filter(e => NAME_RE.test(e.name)).map(e => ({ name: e.name, description: 'Description unreadable' }))];
   for (const b of active) {
     list.append(card(b.name, b.description || '', b.name === 'builder' ? [] : [
-      btn(icon('trash', 18), 'danger ico', () => { if (confirm(`${b.name} çöpe atılsın mı? 7 gün içinde geri yüklenebilir.`)) run(() => api(`/bots/${enc(b.name)}/trash`, {})); }),
+      btn(icon('trash', 18), 'danger ico', () => { if (confirm(`Move ${b.name} to trash? It can be restored within 7 days.`)) run(() => api(`/bots/${enc(b.name)}/trash`, {})); }),
     ]));
   }
-  list.append(el('div', 'hint', 'Çöp kutusu'));
-  if (!trash.length) list.append(el('div', 'empty', 'Çöp kutusu boş'));
+  list.append(el('div', 'hint', 'Trash'));
+  if (!trash.length) list.append(el('div', 'empty', 'Trash is empty'));
   for (const t of trash) {
-    list.append(card(t.name, `${t.description || ''} · ${when(t.purgeAt)} tarihinde kalıcı silinir`.replace(/^ · /, ''), [
-      btn('Geri yükle', 'pri', () => run(() => api(`/trash/${enc(t.name)}/restore`, {}))),
-      btn('Kalıcı sil', 'danger', () => {
-        const typed = prompt(`Kalıcı silmek için botun adını yaz: ${t.name}`);
+    list.append(card(t.name, `${t.description || ''} · permanently deleted on ${when(t.purgeAt)}`.replace(/^ · /, ''), [
+      btn('Restore', 'pri', () => run(() => api(`/trash/${enc(t.name)}/restore`, {}))),
+      btn('Delete permanently', 'danger', () => {
+        const typed = prompt(`To delete permanently, type the bot name: ${t.name}`);
         if (typed === null) return;
-        if (typed !== t.name) { err.textContent = 'Ad eşleşmedi, silinmedi.'; return; }
+        if (typed !== t.name) { err.textContent = 'Name did not match; not deleted.'; return; }
         run(() => api(`/trash/${enc(t.name)}/purge`, { confirm: typed }));
       }),
     ]));
@@ -59,4 +59,4 @@ async function render() {
   s.main.replaceChildren(list);
 }
 
-menu('Botları yönet', () => { s.open(); render(); });
+menu('Manage bots', () => { s.open(); render(); });

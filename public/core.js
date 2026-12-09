@@ -1,7 +1,7 @@
 // Shared PWA helpers and the extension points feature screens plug into.
 export const $ = id => document.getElementById(id);
 export const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-export const when = iso => iso ? new Date(iso).toLocaleString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+export const when = iso => iso ? new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 export const enc = encodeURIComponent;
 
 // POST (any body incl. {}) when `body` is given, else GET.
@@ -52,7 +52,7 @@ export function sheet(id, title) {
   let s = $(id);
   if (!s) {
     s = el('div', 'sheet'); s.id = id;
-    const back = el('button', 'icon-btn'); back.setAttribute('aria-label', 'Geri'); back.append(icon('back', 22)); back.onclick = () => s.classList.remove('open');
+    const back = el('button', 'icon-btn'); back.setAttribute('aria-label', 'Back'); back.append(icon('back', 22)); back.onclick = () => s.classList.remove('open');
     const h = el('header', 'bar'); h.append(back, el('b', 'title', title));
     s.append(h, el('main'));
     document.body.append(s);
@@ -64,14 +64,14 @@ export function sheet(id, title) {
 const entries = [];
 export const menu = (label, onOpen) => { entries.push({ label, onOpen }); };
 $('more').onclick = () => {
-  const m = sheet('menu', 'Menü');
+  const m = sheet('menu', 'Menu');
   const list = el('div');
   for (const e of entries) {
     const b = el('button', 'menu-item'); b.append(el('span', null, e.label), icon('chev', 18));
     b.onclick = () => { m.close(); e.onOpen(); };
     list.append(b);
   }
-  if (!entries.length) list.append(el('div', 'empty', 'Henüz bir şey yok'));
+  if (!entries.length) list.append(el('div', 'empty', 'Nothing here yet'));
   m.main.replaceChildren(list);
   m.open();
 };
