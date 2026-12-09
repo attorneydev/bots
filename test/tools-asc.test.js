@@ -244,7 +244,7 @@ test('sales: request, gzip and plain bodies, both kinds of 404, other errors', a
 
 test('examples/commands.json is valid for the server parser', () => {
   const cmds = JSON.parse(fs.readFileSync(new URL('../examples/commands.json', import.meta.url), 'utf8'));
-  assert.equal(Object.keys(cmds).length, 6);
+  assert.equal(Object.keys(cmds).length, 7);
   for (const [id, e] of Object.entries(cmds)) assert.ok(parseEntry(e), id);
   const r = parseEntry(cmds['aso-ranks']);
   assert.equal(r.timeoutSec, 120);
