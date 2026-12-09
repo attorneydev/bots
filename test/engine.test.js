@@ -705,3 +705,35 @@ test('an sre bot ignores bot-added schedules already on disk', () => {
   assert.equal(t.engine.bot('alpha').schedules.length, 1);
   assert.equal(t.engine.bot('oncall').schedules.length, 0);
 });
+
+test('routines: pause skips the run, resume and delete; bot.json and bot-added entries; sre refused', async () => {
+  const sched = [{ freq: 'daily', time: '10:00', prompt: 'daily job' }, { freq: 'daily', time: '12:00', prompt: 'noon' }];
+  const now = () => new Date('2026-12-05T10:00:30Z');
+  const t = mk({ bots: { alpha: { schedule: sched }, ops: { preset: 'sre', schedule: sched } }, now });
+  const file = path.join(t.cfg.home, 'alpha', 'bot.json');
+  const def = () => JSON.parse(fs.readFileSync(file, 'utf8')).schedule;
+  assert.deepEqual(t.engine.bot('alpha').schedules.map(s => s['key']), ['d0', 'd1']);
+  assert.equal(t.engine.routine('alpha', 'd0', 'pause').status, 200);
+  assert.equal(def()[0].paused, true);
+  const s0 = t.engine.bot('alpha').schedules[0];
+  assert.equal(s0.paused, true); assert.equal(s0.next, null);
+  t.engine.tick(); await wait(40);
+  assert.equal(t.engine.bot('alpha').runs.length, 0, 'a paused routine does not run');
+  assert.equal(t.engine.bot('ops').runs.length, 1, 'the same routine of another bot still runs');
+  assert.equal(t.engine.routine('alpha', 'd0', 'resume').status, 200);
+  assert.equal(def()[0].paused, undefined);
+  assert.equal(t.engine.routine('alpha', 'd1', 'delete').status, 200);
+  assert.deepEqual(def().map(e => e.prompt), ['daily job']);
+  const dyn = t.engine.ctlContext().dynamic;
+  dyn.set('alpha', [{ id: 'ab12', freq: 'hourly', hour: 0, minute: 15, day: null, prompt: 'p' }]);
+  assert.equal(t.engine.routine('alpha', 'ab12', 'pause').status, 200);
+  assert.equal(dyn.get('alpha')[0].paused, true);
+  assert.equal(t.engine.routine('alpha', 'ab12', 'delete').status, 200);
+  assert.deepEqual(dyn.get('alpha'), []);
+  assert.equal(t.engine.routine('alpha', 'd9', 'pause').status, 404);
+  assert.equal(t.engine.routine('alpha', 'nope', 'pause').status, 404);
+  assert.equal(t.engine.routine('alpha', 'd0', 'explode').status, 400);
+  assert.equal(t.engine.routine('ops', 'd0', 'delete').status, 403);
+  assert.equal(t.engine.routine('ghost', 'd0', 'delete').status, 404);
+  await t.idleDone();
+});

@@ -1,6 +1,6 @@
 // Bot profile: tap the avatar or name in a chat header. Tabs: Instructions (its CLAUDE.md, editable) and
-// Routines (on/off switch and its scheduled runs). Delete bot at the bottom.
-import { $, el, api, enc, sheet, when, schedWhen } from './core.js';
+// Routines (on/off switch; each scheduled run can be paused or deleted). Delete bot: trash icon in the header.
+import { $, el, api, enc, sheet, when, schedWhen, icon } from './core.js';
 
 const s = sheet('profile', '');
 const titleEl = document.querySelector('#profile .title');
@@ -11,7 +11,9 @@ for (const [id, label] of [['instructions', 'Instructions'], ['routines', 'Routi
   const b = el('button', 'tab', label); b.setAttribute('role', 'tab'); b.onclick = () => show(id);
   tabBtn[id] = b; tabs.append(b);
 }
-const del = el('button', 'danger wide', 'Delete bot'), delErr = el('div', 'err-text');
+const del = el('button', 'icon-btn del'), delErr = el('div', 'err-text');
+del.append(icon('trash', 20)); del.setAttribute('aria-label', 'Delete bot'); del.title = 'Delete bot';
+document.querySelector('#profile header').append(del);
 let name = null, current = 'instructions';
 
 function show(id) {
@@ -38,7 +40,7 @@ function renderInstructions(d) {
   panels.instructions.replaceChildren(text, hint, err, save);
 }
 
-// ---- Routines
+// ---- Routines (d: the bot view from /bots/<name>, plus editable)
 function renderRoutines(d) {
   const p = panels.routines, rerr = el('div', 'err-text');
   const group = el('div', 'group'), row = el('label', 'grow toggle-row'), copy = el('div', 'body');
@@ -50,13 +52,30 @@ function renderRoutines(d) {
   };
   copy.append(el('div', null, 'Active'), el('div', 'sub', 'Off: the bot does not run. No scheduled runs, no replies to messages.'));
   sw.append(box, knob); row.append(copy, sw); group.append(row);
+
+  const act = async (routine, action) => {
+    rerr.textContent = '';
+    try {
+      await api(`/bots/${enc(name)}/routines`, { key: routine['key'], action });
+      renderRoutines({ ...(await api(`/bots/${enc(name)}`)), editable: d.editable });
+    } catch (e) { rerr.textContent = e.message; }
+  };
   const list = el('div', 'group');
   for (const r of d.schedules) {
-    const item = el('div', 'grow routine'), top = el('div', 'l1');
+    const item = el('div', 'grow routine' + (r.paused ? ' off' : '')), top = el('div', 'l1'), foot = el('div', 'l1 foot');
     let what; try { what = schedWhen(r); } catch { what = 'Unreadable schedule'; }
-    top.append(el('b', null, what), el('span', 'when', r.next ? 'next: ' + when(r.next) : ''));
-    item.append(top, el('div', 'sub', String(r.prompt ?? '')));
-    if (r.source === 'bot') item.append(el('div', 'tag', 'added by the bot'));
+    top.append(el('b', null, what), el('span', 'when', r.paused ? 'paused' : r.next ? 'next: ' + when(r.next) : ''));
+    foot.append(el('div', 'tag', r.source === 'bot' ? 'added by the bot' : 'from the bot definition'));
+    if (d.editable) {
+      const acts = el('div', 'racts');
+      const pz = el('button', 'mini', r.paused ? 'Resume' : 'Pause');
+      pz.onclick = () => act(r, r.paused ? 'resume' : 'pause');
+      const rm = el('button', 'mini danger'); rm.append(icon('trash', 14));
+      rm.setAttribute('aria-label', 'Delete routine'); rm.title = 'Delete routine';
+      rm.onclick = () => { if (confirm(`Delete this routine?\n${what} — ${String(r.prompt ?? '').slice(0, 80)}`)) act(r, 'delete'); };
+      acts.append(pz, rm); foot.append(acts);
+    }
+    item.append(top, el('div', 'sub', String(r.prompt ?? '')), foot);
     list.append(item);
   }
   p.replaceChildren(group, rerr, el('div', 'cap', 'Routines'),
@@ -69,12 +88,12 @@ async function open() {
   titleEl.textContent = name;
   panels.instructions.replaceChildren(el('div', 'hint', 'Loading…')); panels.routines.replaceChildren();
   del.hidden = true; delErr.textContent = '';
-  s.main.replaceChildren(tabs, panels.instructions, panels.routines, del, delErr);
+  s.main.replaceChildren(delErr, tabs, panels.instructions, panels.routines);
   show(current);
   s.open();
   try {
     const [ins, d] = await Promise.all([api(`/bots/${enc(name)}/instructions`), api(`/bots/${enc(name)}`)]);
-    renderInstructions(ins); renderRoutines(d);
+    renderInstructions(ins); renderRoutines({ ...d, editable: ins.editable });
     del.hidden = !ins.editable || name === 'builder';
   } catch (e) { panels.instructions.replaceChildren(el('div', 'banner', 'Error: ' + e.message)); }
 }

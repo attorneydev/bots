@@ -239,3 +239,9 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .routine .l1 b { font-weight:600; font-size:14.5px; }
 .tag { align-self:flex-start; font-size:11px; color:var(--faint); border:1px solid var(--line); border-radius:999px; padding:1px 8px; }
 .err-text { white-space:pre-line; }
+.routine.off > b, .routine.off > .l1:first-child, .routine.off > .sub { opacity:.5; }
+.routine .foot { align-items:center; margin-top:4px; }
+.racts { display:flex; gap:6px; }
+.racts .mini { min-height:30px; height:30px; padding:0 12px; }
+.racts .mini.danger { width:34px; padding:0; }
+#profile header .del { margin-left:auto; color:var(--dng-fg); }
