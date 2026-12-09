@@ -1,5 +1,5 @@
 // "Botları yönet": trash active bots, restore or permanently delete trashed ones.
-import { el, api, enc, when, menu, sheet } from './core.js';
+import { el, api, enc, when, menu, sheet, icon } from './core.js';
 
 const s = sheet('trash-manage', 'Botları yönet');
 const err = el('div', 'err-text');
@@ -25,7 +25,12 @@ function card(name, sub, buttons) {
   return c;
 }
 
-function btn(label, cls, fn) { const b = el('button', cls, label); b.onclick = fn; return b; }
+// label: text, or an icon node (then it is the trash button)
+function btn(label, cls, fn) {
+  const b = el('button', cls, typeof label === 'string' ? label : null); b.onclick = fn;
+  if (typeof label !== 'string') { b.append(label); b.setAttribute('aria-label', 'Çöpe at'); b.title = 'Çöpe at'; }
+  return b;
+}
 
 async function render() {
   let st, trash;
@@ -35,7 +40,7 @@ async function render() {
   const active = [...st.bots, ...(st.errors || []).filter(e => NAME_RE.test(e.name)).map(e => ({ name: e.name, description: 'Tanım okunamıyor' }))];
   for (const b of active) {
     list.append(card(b.name, b.description || '', b.name === 'builder' ? [] : [
-      btn('Çöpe at', 'danger', () => { if (confirm(`${b.name} çöpe atılsın mı? 7 gün içinde geri yüklenebilir.`)) run(() => api(`/bots/${enc(b.name)}/trash`, {})); }),
+      btn(icon('trash', 18), 'danger ico', () => { if (confirm(`${b.name} çöpe atılsın mı? 7 gün içinde geri yüklenebilir.`)) run(() => api(`/bots/${enc(b.name)}/trash`, {})); }),
     ]));
   }
   list.append(el('div', 'hint', 'Çöp kutusu'));

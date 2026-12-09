@@ -308,3 +308,22 @@ test('operator-managed: unreadable bot.json without a bot user is refused, with 
   assert.ok(!s.calls.some(c => c.join(' ').includes('oncall')));
   assert.ok(fs.existsSync(t));
 });
+
+test('instructions: read, write atomically, sre is read-only, unknown bot 404', async () => {
+  const s = setup();
+  await s.call('POST', ['bots'], body());
+  assert.deepEqual(await s.call('GET', ['bots', 'a1', 'instructions']), { code: 200, data: { text: 'hi', editable: true } });
+  assert.deepEqual(await s.call('POST', ['bots', 'a1', 'instructions'], { text: 'new goal' }), { code: 200, data: { ok: true } });
+  assert.equal(fs.readFileSync(path.join(s.cfg.home, 'a1', 'CLAUDE.md'), 'utf8'), 'new goal');
+  assert.equal(s.reloads(), 2);
+  assert.equal((await s.call('POST', ['bots', 'a1', 'instructions'], { text: 'x'.repeat(20001) })).code, 400);
+  assert.equal((await s.call('POST', ['bots', 'a1', 'instructions'], {})).code, 400);
+  assert.equal((await s.call('GET', ['bots', 'nope', 'instructions'])).code, 404);
+  assert.equal((await s.call('GET', ['bots', '..', 'instructions'])).code, 404);
+  fs.mkdirSync(path.join(s.cfg.home, 'sre'));
+  fs.writeFileSync(path.join(s.cfg.home, 'sre', 'bot.json'), '{"preset":"sre"}');
+  fs.writeFileSync(path.join(s.cfg.home, 'sre', 'CLAUDE.md'), 'ops');
+  assert.deepEqual(await s.call('GET', ['bots', 'sre', 'instructions']), { code: 200, data: { text: 'ops', editable: false } });
+  assert.equal((await s.call('POST', ['bots', 'sre', 'instructions'], { text: 'x' })).code, 403);
+  assert.equal(fs.readFileSync(path.join(s.cfg.home, 'sre', 'CLAUDE.md'), 'utf8'), 'ops');
+});
