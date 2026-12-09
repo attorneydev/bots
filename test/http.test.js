@@ -96,6 +96,7 @@ test('state: paused is a boolean', async () => {
   const j = (await req('GET', '/api/state')).json();
   assert.equal(j.paused, true);
   assert.equal(j.tz, 'UTC');
+  assert.match(j.build, /^[0-9a-z]+$/);
   pausedFlag = false;
   assert.equal((await req('GET', '/api/state')).json().paused, false);
 });

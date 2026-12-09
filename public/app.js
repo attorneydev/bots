@@ -59,7 +59,18 @@ function renderList() {
 }
 $('unpause').onclick = async () => { try { await api('/unpause', {}); } catch (e) { alert(e.message); } loadList(); };
 setInterval(() => { if (!cur && !document.hidden) loadList(); }, 10000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) cur ? loadChat() : loadList(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkUpdate(); cur ? loadChat() : loadList(); } });
+
+// A home-screen app has no reload button: when the server has a new build (a deploy), reload on coming to the front.
+// Not while a message is half-typed; an open chat reopens through #bot=.
+let build = null;
+async function checkUpdate() {
+  let b;
+  try { b = (await api('/state')).build; } catch { return; }
+  if (build && b !== build && !$('text').value.trim()) { if (cur) history.replaceState(null, '', '#bot=' + enc(cur)); location.reload(); } // replaceState: no hashchange
+  build = b;
+}
+checkUpdate();
 
 // ---- events (shared by live stream and run detail)
 function addEvent(box, e) {

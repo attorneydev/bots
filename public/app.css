@@ -214,3 +214,11 @@ button.grow svg { color:var(--faint); }
 .bullet { width:6px; height:6px; border-radius:50%; background:var(--mut); flex:none; }
 .pnote { margin:0; padding:0 4px; font-size:12.5px; line-height:1.5; color:var(--faint); }
 #push .err-text { margin:-12px 4px 0; }
+
+/* pull to refresh: a ring that follows the finger and turns solid at the mark */
+.pull { position:fixed; left:50%; top:calc(env(safe-area-inset-top) - 30px); z-index:4; width:26px; height:26px; border-radius:50%;
+        border:2.5px solid var(--line); border-top-color:var(--mut); opacity:0; transform:translate(-50%, 0); pointer-events:none; }
+.pull.on { opacity:1; }
+.pull.ready { border-color:var(--fg); border-top-color:transparent; }
+.pull.spin { animation:pullspin .7s linear infinite; }
+@keyframes pullspin { to { transform:translate(-50%, 70px) rotate(360deg); } }
