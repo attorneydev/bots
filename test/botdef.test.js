@@ -72,3 +72,9 @@ test('parseBot accepts sre, still rejects unknown presets', () => {
 test('legacy research preset loads as ops', () => {
   assert.equal(parseBot('old', { description: 'x', preset: 'research' }).preset, 'ops');
 });
+
+test('parseBot displayName: optional, trimmed, 1-40 chars string', () => {
+  assert.equal(parseBot('news', { description: 'x' }).displayName, null);
+  assert.equal(parseBot('news', { description: 'x', displayName: '  Mail Asistanı ' }).displayName, 'Mail Asistanı');
+  for (const v of ['x'.repeat(41), '  ', 5]) assert.throws(() => parseBot('news', { description: 'x', displayName: v }), BotDefError);
+});

@@ -38,6 +38,7 @@ function statusLine(b) {
   return s;
 }
 
+hooks.renamed.push(() => loadList());
 async function loadList() {
   try { state = await api('/state'); } catch (e) { $('list').replaceChildren(el('div', 'banner', 'Error: ' + e.message)); return; }
   try { renderList(); } catch (e) { console.error(e); }
@@ -52,10 +53,10 @@ function renderList() {
   for (const b of state.bots) {
     const row = el('a', 'brow' + (b.name === cur ? ' sel' : '')), body = el('div', 'body'), top = el('div', 'l1');
     row.href = '#bot=' + enc(b.name); row.onclick = ev => { ev.preventDefault(); openChat(b.name); };
-    top.append(el('span', 'name', b.name), el('span', 'when', short(b.lastRun?.createdAt)));
+    top.append(el('span', 'name', b.displayName || b.name), el('span', 'when', short(b.lastRun?.createdAt)));
     body.append(top, el('div', 'sub', b.description || ''));
     const st = statusLine(b); if (st) body.append(st);
-    row.append(avatar(b.name), body); list.append(row);
+    row.append(avatar(b.displayName || b.name), body); list.append(row);
   }
 }
 $('unpause').onclick = async () => { try { await api('/unpause', {}); } catch (e) { alert(e.message); } loadList(); };
@@ -137,7 +138,7 @@ async function loadChat() {
 }
 
 function renderChat(d) {
-  $('ctitle').textContent = d.bot.name; paintAvatar($('cav'), d.bot.name);
+  $('ctitle').textContent = d.bot.displayName || d.bot.name; $('ctitle').dataset.name = d.bot.name; paintAvatar($('cav'), d.bot.displayName || d.bot.name);
   const busy = d.bot.status === 'running' || d.bot.status === 'queued';
   $('cstat').className = 'stat ' + (busy ? 'run' : 'mut');
   $('cstat').replaceChildren(...(busy ? [el('i', 'dot pulse'), 'running']
@@ -189,7 +190,7 @@ $('text').addEventListener('input', grow);
 function openChat(name) {
   for (const s of document.querySelectorAll('.sheet.open')) if (s.id !== 'chat') s.classList.remove('open');
   if (name === cur && $('chat').classList.contains('open')) { loadChat(); return; } // keep a half-typed message
-  cur = name; replyTo = null; lastSig = null; drawn = new Set(); showChip(); $('ctitle').textContent = name; paintAvatar($('cav'), name); $('cstat').replaceChildren();
+  cur = name; replyTo = null; lastSig = null; drawn = new Set(); showChip(); const shown = state?.bots.find(x => x.name === name)?.displayName || name; $('ctitle').textContent = shown; $('ctitle').dataset.name = name; paintAvatar($('cav'), shown); $('cstat').replaceChildren();
   $('text').value = ''; grow(); $('newses').checked = false; $('cerr').textContent = ''; files = []; showFiles();
   $('msgs').replaceChildren(); $('chat').classList.add('open');
   loadChat(); if (state) renderList();

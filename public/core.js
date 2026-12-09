@@ -93,7 +93,7 @@ $('more').onclick = () => {
 };
 
 // Each fn(run, el) is called for every finished bot message rendered in a chat.
-export const hooks = { botMessage: [] };
+export const hooks = { botMessage: [], renamed: [] };
 // app.js fills this in: nav.openChat(name) opens a bot's chat.
 export const nav = { openChat: () => {} };
 

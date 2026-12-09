@@ -1,6 +1,6 @@
 // Bot profile: tap the avatar or name in a chat header. Tabs: Instructions (its CLAUDE.md, editable) and
 // Routines (on/off switch; each scheduled run can be paused or deleted). Delete bot: trash icon in the header.
-import { $, el, api, enc, sheet, when, schedWhen, icon } from './core.js';
+import { $, el, api, enc, sheet, when, schedWhen, icon, hooks, paintAvatar } from './core.js';
 
 const s = sheet('profile', '');
 const titleEl = document.querySelector('#profile .title');
@@ -82,18 +82,37 @@ function renderRoutines(d) {
     d.schedules.length ? list : el('div', 'empty', 'No routines. The bot runs only when you message it.'));
 }
 
+// ---- Display name (the slug stays the id)
+const nameRow = el('div', 'panel'), nameIn = el('input'), nameSave = el('button', 'pri', 'Save'), nameHint = el('div', 'hint'), nameErr = el('div', 'err-text');
+nameIn.maxLength = 40; nameIn.setAttribute('aria-label', 'Name');
+function renderName(b, editable) {
+  nameRow.hidden = !editable; nameIn.value = b.displayName || ''; nameIn.placeholder = b.name; nameErr.textContent = '';
+  nameHint.textContent = `ID: ${b.name} (used in links and folders; it does not change)`;
+}
+nameSave.onclick = async () => {
+  nameSave.disabled = true; nameErr.textContent = '';
+  try {
+    await api(`/bots/${enc(name)}/name`, { displayName: nameIn.value });
+    const shown = nameIn.value.trim() || name;
+    $('ctitle').textContent = titleEl.textContent = shown; paintAvatar($('cav'), shown);
+    for (const fn of hooks.renamed) fn();
+  } catch (e) { nameErr.textContent = e.message; }
+  nameSave.disabled = false;
+};
+nameRow.append(nameIn, nameSave, nameHint, nameErr);
+
 async function open() {
-  name = $('ctitle').textContent;
+  name = $('ctitle').dataset.name;
   if (!name) return;
-  titleEl.textContent = name;
+  titleEl.textContent = $('ctitle').textContent;
   panels.instructions.replaceChildren(el('div', 'hint', 'Loading…')); panels.routines.replaceChildren();
   del.hidden = true; delErr.textContent = '';
-  s.main.replaceChildren(delErr, tabs, panels.instructions, panels.routines);
+  s.main.replaceChildren(delErr, nameRow, tabs, panels.instructions, panels.routines);
   show(current);
   s.open();
   try {
     const [ins, d] = await Promise.all([api(`/bots/${enc(name)}/instructions`), api(`/bots/${enc(name)}`)]);
-    renderInstructions(ins); renderRoutines({ ...d, editable: ins.editable });
+    renderName(d.bot, ins.editable); renderInstructions(ins); renderRoutines({ ...d, editable: ins.editable });
     del.hidden = !ins.editable || name === 'builder';
   } catch (e) { panels.instructions.replaceChildren(el('div', 'banner', 'Error: ' + e.message)); }
 }
