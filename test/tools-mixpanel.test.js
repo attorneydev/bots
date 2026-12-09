@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, validate, shapeCount, buildUrl, run } from '../opt/tools/mixpanel.mjs';
+import { parseArgs, validate, shapeCount, shapeProjects, buildUrl, run } from '../opt/tools/mixpanel.mjs';
 
 const env = { MIXPANEL_USER: 'u', MIXPANEL_SECRET: 'sekret-value' };
 const resp = (status, body) => ({ status, ok: status < 300, json: async () => body });
@@ -64,4 +64,12 @@ test('run: events, count, errors, usage', async () => {
   assert.ok(!boom.stdout.includes('sekret-value'));
   assert.equal((await run(['events'], env)).code, 2);
   assert.equal((await run(['events', '--project', '1'], {})).code, 2);
+});
+
+test('projects: needs no --project, lists ids and names only', () => {
+  validate('projects', { region: 'eu' });
+  assert.throws(() => validate('projects', { project: '5' }), /unknown option/);
+  assert.equal(buildUrl('projects', {}), 'https://eu.mixpanel.com/api/app/me');
+  assert.deepEqual(shapeProjects({ results: { name: 'x', projects: { 12: { name: 'Habitown', token: 't' } } } }), { projects: [{ id: 12, name: 'Habitown' }] });
+  assert.throws(() => shapeProjects({ results: {} }), /unexpected/);
 });

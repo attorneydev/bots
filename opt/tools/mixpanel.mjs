@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const HOSTS = { eu: 'eu.mixpanel.com', us: 'mixpanel.com', in: 'in.mixpanel.com' };
 const REAL_DATE = d => /^20\d\d-[01]\d-[0-3]\d$/.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
-const OPTS = { events: ['project', 'region'], count: ['project', 'region', 'event', 'from', 'to', 'type'] };
+const OPTS = { projects: ['region'], events: ['project', 'region'], count: ['project', 'region', 'event', 'from', 'to', 'type'] };
 
 export function parseArgs(argv) {
   const [cmd, ...rest] = argv;
@@ -18,9 +18,9 @@ export function parseArgs(argv) {
 }
 
 export function validate(cmd, opts) {
-  if (!Object.hasOwn(OPTS, cmd)) throw new Error('usage: mixpanel.mjs events|count ...');
+  if (!Object.hasOwn(OPTS, cmd)) throw new Error('usage: mixpanel.mjs projects|events|count ...');
   for (const k of Object.keys(opts)) if (!OPTS[cmd].includes(k)) throw new Error(`unknown option --${k}`);
-  if (!/^[0-9]{1,12}$/.test(opts.project ?? '')) throw new Error('bad --project');
+  if (cmd !== 'projects' && !/^[0-9]{1,12}$/.test(opts.project ?? '')) throw new Error('bad --project');
   if (!Object.hasOwn(HOSTS, opts.region ?? 'eu')) throw new Error('bad --region');
   if (cmd === 'count') {
     if (!/^[A-Za-z0-9 _.:$-]{1,100}$/.test(opts.event ?? '')) throw new Error('bad --event');
@@ -40,8 +40,16 @@ export function shapeCount(event, type, json) {
   return type === 'unique' ? { event, type, days, total: null, dailySum: sum } : { event, type, days, total: sum };
 }
 
+// the service account's projects: only ids and names, nothing about the account itself
+export function shapeProjects(json) {
+  const p = json?.results?.projects;
+  if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('unexpected response');
+  return { projects: Object.entries(p).map(([id, v]) => ({ id: Number(id), name: String(v?.name ?? '') })) };
+}
+
 export function buildUrl(cmd, opts) {
   const host = HOSTS[opts.region ?? 'eu'];
+  if (cmd === 'projects') return `https://${host}/api/app/me`;
   const q = new URLSearchParams({ project_id: opts.project });
   if (cmd === 'events') { q.set('type', 'general'); q.set('limit', '255'); return `https://${host}/api/query/events/names?${q}`; }
   for (const [k, v] of Object.entries({ event: opts.event, from_date: opts.from, to_date: opts.to, unit: 'day', type: opts.type ?? 'unique' })) q.set(k, v);
@@ -65,7 +73,7 @@ export async function run(argv, env, { fetchFn = fetch } = {}) {
       return { code: 1, stdout: JSON.stringify({ error: 'Mixpanel request failed', status: res.status, detail }) };
     }
     if (cmd === 'events' && !Array.isArray(json)) throw new Error('unexpected response');
-    const stdout = JSON.stringify(cmd === 'events' ? { events: json } : shapeCount(opts.event, opts.type ?? 'unique', json));
+    const stdout = JSON.stringify(cmd === 'projects' ? shapeProjects(json) : cmd === 'events' ? { events: json } : shapeCount(opts.event, opts.type ?? 'unique', json));
     if (stdout.length > 60_000) throw new Error('output too large');
     return { code: 0, stdout };
   } catch (e) {

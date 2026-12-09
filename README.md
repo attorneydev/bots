@@ -122,7 +122,7 @@ Two read-only tools are installed with each release at `<BOTS_OPT>/current/tools
 ready-made entries are in `examples/commands.json` (copy what you need into `_commands.json`).
 
 - `asc.mjs` (App Store Connect): `apps`, `keywords --app`, `ranks --app --locale --country` (public iTunes Search ranks per keyword, rate limited, needs `timeoutSec` 120), `sales --date` (daily downloads, updates, in-app units, proceeds per currency). Vault entries: `asc-key-id`, `asc-issuer-id`, `asc-private-key` (the `.p8` may be pasted on one line), and `asc-vendor-number` for `sales` (all `shared:`).
-- `mixpanel.mjs`: `events --project`, `count --project --event --from --to [--type unique|general]` (daily counts, at most 92 days; `--region eu|us|in`, default `eu`). Vault entries: `mixpanel-user`, `mixpanel-secret` (a service account; `shared:`).
+- `mixpanel.mjs`: `projects` (ids and names the service account can read), `events --project`, `count --project --event --from --to [--type unique|general]` (daily counts, at most 92 days; `--region eu|us|in`, default `eu`). Vault entries: `mixpanel-user`, `mixpanel-secret` (a service account; `shared:`).
 
 Both print one JSON document; on an API error, an unexpected response or a result that cannot be trusted they print `{ error, status, detail }` and exit 1. A bad or unknown argument or a missing vault entry exits 2 with one line on stderr. Every request has a timeout (10 s iTunes, 20 s Apple and Mixpanel).
 
