@@ -245,3 +245,10 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .racts .mini { min-height:30px; height:30px; padding:0 12px; }
 .racts .mini.danger { width:34px; padding:0; }
 #profile header .del { margin-left:auto; color:var(--dng-fg); }
+
+/* chat attachments */
+.round.ghost { background:var(--surface); color:var(--mut); }
+.files { display:flex; flex-wrap:wrap; gap:6px; }
+.files .file { display:inline-flex; align-items:center; gap:2px; max-width:100%; padding:2px 2px 2px 12px; border-radius:16px; background:var(--surface); font-size:13px; }
+.files .fname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:220px; }
+.files .icon-btn { width:32px; height:32px; min-height:32px; }

@@ -30,7 +30,10 @@
     </div>
     <button class="mini" id="chip" hidden></button>
     <div class="err-text" id="cerr"></div>
+    <div class="files" id="files" hidden></div>
     <div class="send">
+      <button class="round ghost" id="attach" aria-label="Attach a photo or file" data-icon="clip"></button>
+      <input type="file" id="fileinput" multiple hidden>
       <textarea id="text" rows="1" maxlength="20000" placeholder="Write a message…" aria-label="Message"></textarea>
       <button class="round danger" id="stop" aria-label="Stop" data-icon="stop" data-size="16" hidden></button>
       <button class="round pri" id="send" aria-label="Send" data-icon="send"></button>

@@ -64,7 +64,7 @@ const engine = {
 };
 
 before(async () => {
-  cfg = { hosts: ['127.0.0.1:8787'], tsUser: null, tz: 'UTC', serverDir: tmp };
+  cfg = { hosts: ['127.0.0.1:8787'], tsUser: null, tz: 'UTC', serverDir: tmp, ctlDir: path.join(tmp, 'ctl') };
   srv = createHttpServer({ engine, cfg, publicDir: pub, store, features });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   port = srv.address().port;
@@ -330,4 +330,22 @@ test('.css is served as text/css', async () => {
   fs.writeFileSync(path.join(pub, 'a.css'), 'x{}');
   const r = await new Promise(res => http.get({ port, host: '127.0.0.1', path: '/a.css', headers: GOOD }, x => { x.resume(); res(x); }));
   assert.equal(r.headers['content-type'], 'text/css; charset=utf-8');
+});
+
+test('files: a chat attachment lands in the bot ctl dir, 0640, old ones are swept', async () => {
+  const r = await post('/api/bots/news/files', { name: '../Foto ş 1.jpg', data: Buffer.from('img').toString('base64') });
+  assert.equal(r.status, 200);
+  const p = r.json().path;
+  assert.equal(path.dirname(p), path.join(tmp, 'ctl', 'news', 'uploads'));
+  assert.match(path.basename(p), /^[0-9a-z]+-[0-9a-f]{6}-Foto_ş_1\.jpg$/);
+  assert.equal(fs.readFileSync(p, 'utf8'), 'img');
+  assert.equal(fs.statSync(p).mode & 0o777, 0o640);
+  const old = path.join(path.dirname(p), 'old');
+  fs.writeFileSync(old, 'x'); fs.utimesSync(old, new Date(0), new Date(0));
+  assert.equal((await post('/api/bots/news/files', { name: 'a.pdf', data: 'eA==' })).status, 200);
+  assert.equal(fs.existsSync(old), false);
+  assert.equal((await post('/api/bots/nope/files', { name: 'a', data: 'eA==' })).status, 404);
+  assert.equal((await post('/api/bots/news/files', { name: 'a', data: 'not base64!' })).status, 400);
+  assert.equal((await post('/api/bots/news/files', { name: 'a', data: '' })).status, 400);
+  assert.equal((await post('/api/bots/news/messages', { text: 'x'.repeat(70000) })).status, 413); // the big limit is for files only
 });

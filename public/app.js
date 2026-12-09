@@ -189,7 +189,7 @@ function openChat(name) {
   for (const s of document.querySelectorAll('.sheet.open')) if (s.id !== 'chat') s.classList.remove('open');
   if (name === cur && $('chat').classList.contains('open')) { loadChat(); return; } // keep a half-typed message
   cur = name; replyTo = null; lastSig = null; drawn = new Set(); showChip(); $('ctitle').textContent = name; paintAvatar($('cav'), name); $('cstat').replaceChildren();
-  $('text').value = ''; grow(); $('newses').checked = false; $('cerr').textContent = '';
+  $('text').value = ''; grow(); $('newses').checked = false; $('cerr').textContent = ''; files = []; showFiles();
   $('msgs').replaceChildren(); $('chat').classList.add('open');
   loadChat();
   clearInterval(chatTimer); chatTimer = setInterval(() => { if (cur && !es && !document.hidden) loadChat(); }, 10000);
@@ -197,8 +197,34 @@ function openChat(name) {
 nav.openChat = openChat;
 $('back').onclick = () => { cur = null; closeStream(); clearInterval(chatTimer); $('chat').classList.remove('open'); loadList(); };
 
+// ---- attachments: uploaded at once into the bot's read-only upload dir; the message names their paths
+const MAX_FILE = 10 * 1024 * 1024;
+let files = []; // { name, path }
+function showFiles() {
+  $('files').hidden = !files.length;
+  $('files').replaceChildren(...files.map((f, i) => {
+    const x = el('button', 'icon-btn', '×'); x.setAttribute('aria-label', 'Remove ' + f.name);
+    x.onclick = () => { files.splice(i, 1); showFiles(); };
+    const c = el('span', 'file'); c.append(el('span', 'fname', f.path ? f.name : f.name + ' …'), x); return c;
+  }));
+}
+const b64 = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(r.error); r.readAsDataURL(file); });
+$('attach').onclick = () => $('fileinput').click();
+$('fileinput').onchange = async () => {
+  const bot = cur, picked = [...$('fileinput').files]; $('fileinput').value = ''; $('cerr').textContent = '';
+  for (const file of picked) {
+    if (file.size > MAX_FILE) { $('cerr').textContent = `${file.name} is larger than 10 MB`; continue; }
+    const f = { name: file.name }; files.push(f); showFiles();
+    try { f.path = (await api(`/bots/${enc(bot)}/files`, { name: file.name, data: await b64(file) })).path; }
+    catch (e) { files = files.filter(x => x !== f); $('cerr').textContent = `${file.name}: ${e.message}`; }
+    if (cur === bot) showFiles();
+  }
+};
+
 $('send').onclick = async () => {
-  const text = $('text').value.trim();
+  if (files.some(f => !f.path)) { $('cerr').textContent = 'Still uploading…'; return; }
+  let text = $('text').value.trim();
+  if (files.length) text = (text ? text + '\n\n' : '') + 'Attached (read with the Read tool; deleted after 7 days, copy what you need to keep):\n' + files.map(f => `- ${f.path}`).join('\n');
   if (!text) return;
   const body = { text };
   if (replyTo) body.replyTo = replyTo;
@@ -206,7 +232,7 @@ $('send').onclick = async () => {
   $('send').disabled = true; $('cerr').textContent = '';
   try {
     await api(`/bots/${enc(cur)}/messages`, body);
-    $('text').value = ''; grow(); $('newses').checked = false; replyTo = null; showChip();
+    $('text').value = ''; grow(); $('newses').checked = false; replyTo = null; showChip(); files = []; showFiles();
     forceEnd = true; try { await loadChat(); } finally { forceEnd = false; }
   } catch (e) { $('cerr').textContent = 'Error: ' + (REASON[e.message] || e.message); }
   $('send').disabled = false;
