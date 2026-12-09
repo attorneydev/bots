@@ -7,6 +7,7 @@ const REASON = { unknown_bot: 'Bot not found', paused: 'Paused', queue_full: 'Qu
 let lastSig = null; // renderChat skips a rebuild when nothing changed (keeps hook-added inputs and focus)
 let drawn = new Set(), forceEnd = false; // run ids already on screen (no re-animation); scroll to end after own send
 let state = null, cur = null, replyTo = null, es = null, chatTimer = null;
+let files = []; // chat attachments { name, path }; up here because openChat may run (from #bot=) before the attachment code
 
 // ---- Bots list
 const clock = iso => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -199,7 +200,6 @@ $('back').onclick = () => { cur = null; closeStream(); clearInterval(chatTimer);
 
 // ---- attachments: uploaded at once into the bot's read-only upload dir; the message names their paths
 const MAX_FILE = 10 * 1024 * 1024;
-let files = []; // { name, path }
 function showFiles() {
   $('files').hidden = !files.length;
   $('files').replaceChildren(...files.map((f, i) => {
