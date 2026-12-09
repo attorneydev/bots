@@ -1,7 +1,42 @@
 {
   "mixpanel": {
     "url": "https://mcp-eu.mixpanel.com/mcp",
-    "auth": { "scheme": "Bearer Basic", "user": "shared:mixpanel-user", "secret": "shared:mixpanel-secret" },
-    "allowTools": ["Run-Query", "Get-Query-Schema", "Get-Report", "Display-Query", "Get-Business-Context", "Get-Projects", "List-Organizations", "Get-Events", "List-Properties", "Get-Property-Values", "Search-Entities", "Get-Issues", "Get-Lexicon-URL", "List-Dashboards", "Get-Dashboard", "List-Cohorts", "Get-Cohort", "Describe-Cohort-Schema", "Get-Metric", "List-Metrics", "Get-Custom-Property", "Get-Lookup-Table", "List-Tracking-Plans", "Get-Tracking-Plan", "List-Experiments", "Get-Experiment", "List-Feature-Flags", "Get-Feature-Flag", "Get-User-Replays-Data"]
+    "auth": {
+      "scheme": "Bearer Basic",
+      "user": "shared:mixpanel-user",
+      "secret": "shared:mixpanel-secret"
+    },
+    "allowTools": [
+      "Run-Query",
+      "Get-Query-Schema",
+      "Get-Report",
+      "Display-Query",
+      "Get-Business-Context",
+      "Get-Projects",
+      "List-Organizations",
+      "Get-Events",
+      "List-Properties",
+      "Get-Property-Values",
+      "Search-Entities",
+      "Get-Issues",
+      "Get-Lexicon-URL",
+      "List-Dashboards",
+      "Get-Dashboard",
+      "List-Cohorts",
+      "Get-Cohort",
+      "Describe-Cohort-Schema",
+      "Get-Metric",
+      "List-Metrics",
+      "Get-Custom-Property",
+      "Get-Lookup-Table",
+      "List-Tracking-Plans",
+      "Get-Tracking-Plan",
+      "List-Experiments",
+      "Get-Experiment",
+      "List-Feature-Flags",
+      "Get-Feature-Flag",
+      "Get-User-Replays-Data",
+      "Get-Live-Events"
+    ]
   }
 }
