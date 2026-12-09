@@ -141,7 +141,6 @@ function renderChat(d) {
   $('cstat').className = 'stat ' + (busy ? 'run' : 'mut');
   $('cstat').replaceChildren(...(busy ? [el('i', 'dot pulse'), 'running']
     : [d.bot.status === 'paused' ? 'paused' : 'idle' + (d.bot.nextRun ? ' · next: ' + when(d.bot.nextRun) : '')]));
-  $('pause').disabled = !!state?.paused; // global pause-all: lift it with the main button
   const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status])]);
   if (sig === lastSig) return;
   lastSig = sig;
