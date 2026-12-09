@@ -33,7 +33,7 @@ async function render() {
   const list = el('div');
   list.append(err, el('div', 'hint', 'Select bots to delete'));
   const active = [...st.bots, ...(st.errors || []).filter(e => NAME_RE.test(e.name)).map(e => ({ name: e.name, description: 'Description unreadable' }))]
-    .filter(b => b.name !== 'builder'); // the builder makes new bots: it stays
+    .filter(b => b.name !== 'builder' && b.preset !== 'sre'); // the builder makes new bots; sre is managed from the repo
   const picked = new Set();
   const del = btn('Delete selected', 'danger wide', () => {
     const names = [...picked];
