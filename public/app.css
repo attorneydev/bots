@@ -252,3 +252,29 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .files .file { display:inline-flex; align-items:center; gap:2px; max-width:100%; padding:2px 2px 2px 12px; border-radius:16px; background:var(--surface); font-size:13px; }
 .files .fname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:220px; }
 .files .icon-btn { width:32px; height:32px; min-height:32px; }
+
+/* iPad portrait and up (>=760px): the other sheets become a dimmed right-side panel */
+@media (min-width:760px) {
+  .sheet:not(#chat) { background:rgba(0,0,0,.72); }
+  .sheet.open:not(#chat) { display:flex; flex-direction:column; align-items:flex-end; }
+  .sheet:not(#chat) > * { margin:0; max-width:560px; background:var(--bg); border-left:1px solid var(--line3); }
+  .sheet:not(#chat) > main { flex:1; }
+  .brow { cursor:pointer; }
+}
+
+/* desktop / iPad landscape (>=900px): bot list is a sidebar, the open chat fills the right pane */
+@media (min-width:900px) {
+  :root { --side:360px; }
+  body { width:var(--side); }
+  body::before { content:""; position:fixed; left:0; top:0; bottom:0; width:var(--side); border-right:1px solid var(--line3); z-index:0; pointer-events:none; }
+  .top, #pausedbar, #list { max-width:none; margin:0; position:relative; }
+  .top { position:sticky; top:0; z-index:2; background:var(--bg); }
+  .fab { right:auto; left:calc(var(--side) - 76px); }
+  .brow.sel { background:var(--surface); }
+  #chat { display:flex; flex-direction:column; overflow:hidden; left:var(--side); z-index:1; }
+  #chat > * { max-width:800px; }
+  #chat > .bar { max-width:none; }
+  #chat #back { display:none; }
+  #chat:not(.open) > * { display:none; }
+  #chat:not(.open)::after { content:"Select a bot"; margin:auto; color:var(--faint); font-size:15px; }
+}

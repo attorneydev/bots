@@ -50,7 +50,7 @@ function renderList() {
   for (const n of state.notices || []) list.append(el('div', 'banner warn', n));
   if (!state.bots.length) list.append(el('div', 'empty', 'No bots yet'));
   for (const b of state.bots) {
-    const row = el('a', 'brow'), body = el('div', 'body'), top = el('div', 'l1');
+    const row = el('a', 'brow' + (b.name === cur ? ' sel' : '')), body = el('div', 'body'), top = el('div', 'l1');
     row.href = '#bot=' + enc(b.name); row.onclick = ev => { ev.preventDefault(); openChat(b.name); };
     top.append(el('span', 'name', b.name), el('span', 'when', short(b.lastRun?.createdAt)));
     body.append(top, el('div', 'sub', b.description || ''));
@@ -59,8 +59,9 @@ function renderList() {
   }
 }
 $('unpause').onclick = async () => { try { await api('/unpause', {}); } catch (e) { alert(e.message); } loadList(); };
-setInterval(() => { if (!cur && !document.hidden) loadList(); }, 10000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkUpdate(); cur ? loadChat() : loadList(); } });
+const split = () => matchMedia('(min-width:900px)').matches; // sidebar + chat side by side
+setInterval(() => { if ((!cur || split()) && !document.hidden) loadList(); }, 10000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkUpdate(); cur ? loadChat() : loadList(); if (cur && split()) loadList(); } });
 
 // A home-screen app has no reload button: when the server has a new build (a deploy), reload on coming to the front.
 // Not while a message is half-typed; an open chat reopens through #bot=.
@@ -191,7 +192,7 @@ function openChat(name) {
   cur = name; replyTo = null; lastSig = null; drawn = new Set(); showChip(); $('ctitle').textContent = name; paintAvatar($('cav'), name); $('cstat').replaceChildren();
   $('text').value = ''; grow(); $('newses').checked = false; $('cerr').textContent = ''; files = []; showFiles();
   $('msgs').replaceChildren(); $('chat').classList.add('open');
-  loadChat();
+  loadChat(); if (state) renderList();
   clearInterval(chatTimer); chatTimer = setInterval(() => { if (cur && !es && !document.hidden) loadChat(); }, 10000);
 }
 nav.openChat = openChat;
