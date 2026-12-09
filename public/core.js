@@ -20,6 +20,7 @@ const ICONS = {
   clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', 2], check: ['M5 12.5l4.5 4.5L19 7.5', 2.4],
   tool: ['M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-2.4z', 2],
   spark: ['M12 3l2.2 5.3L20 9l-4.4 3.9L17 19l-5-3-5 3 1.4-6.1L4 9l5.8-.7z', 2],
+  gear: ['M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z', 1.8],
   bell: ['M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9zM10 20a2 2 0 0 0 4 0', 2],
   trash: ['M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6', 2],
 };
@@ -33,6 +34,16 @@ export function icon(name, size = 20) {
 }
 // <button data-icon="back"> gets its icon prepended.
 for (const n of document.querySelectorAll('[data-icon]')) n.prepend(icon(n.dataset.icon, +n.dataset.size || 22));
+
+// Schedule entry {freq, time, day?} as text: "Every day 09:00", "Every week Monday 09:00". Throws on a bad entry.
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const FREQ = { hourly: 'Every hour', daily: 'Every day', weekly: 'Every week', monthly: 'Every month' };
+export function schedWhen(e) {
+  if (!e || typeof e !== 'object' || !FREQ[e.freq] || typeof e.time !== 'string') throw new Error('bad entry');
+  const at = e.freq === 'hourly' ? 'at :' + e.time.slice(3)
+    : (e.freq === 'weekly' ? (DAYS[e.day] ?? e.day) + ' ' : e.freq === 'monthly' ? 'day ' + e.day + ' ' : '') + e.time;
+  return `${FREQ[e.freq]} ${at}`;
+}
 
 // Avatar colour pairs [background, letter]; picked by a stable hash of the bot name.
 const PAIRS = [['#1A1A1A', '#E5E5E5'], ['#141414', '#D4D4D4'], ['#202020', '#F5F5F5'], ['#171717', '#BDBDBD']];
@@ -64,7 +75,7 @@ export function sheet(id, title) {
 const entries = [];
 export const menu = (label, onOpen) => { entries.push({ label, onOpen }); };
 $('more').onclick = () => {
-  const m = sheet('menu', 'Menu');
+  const m = sheet('menu', 'Settings');
   const list = el('div');
   for (const e of entries) {
     const b = el('button', 'menu-item'); b.append(el('span', null, e.label), icon('chev', 18));

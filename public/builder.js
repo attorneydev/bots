@@ -1,17 +1,10 @@
 // New-bot builder: header button + a card under builder messages that carry a ```bot-draft block.
-import { $, el, api, hooks, nav, icon } from './core.js';
+import { $, el, api, hooks, nav, icon, schedWhen } from './core.js';
 import { extractDraft } from './draft.js';
 
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const FREQ = { hourly: 'Every hour', daily: 'Every day', weekly: 'Every week', monthly: 'Every month' };
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-const entryText = e => {
-  if (!e || typeof e !== 'object' || !FREQ[e.freq] || typeof e.time !== 'string') throw new Error('bad entry');
-  const when = e.freq === 'hourly' ? ':' + e.time.slice(3)
-    : (e.freq === 'weekly' ? (DAYS[e.day] ?? e.day) + ' ' : e.freq === 'monthly' ? 'day ' + e.day + ' ' : '') + e.time;
-  return `${FREQ[e.freq]} ${when} — ${String(e.prompt ?? '')}`;
-};
+const entryText = e => `${schedWhen(e)} — ${String(e.prompt ?? '')}`;
 const schedText = s => {
   if (s == null) return 'No schedule (on request only)';
   try { return s.map(entryText).join('\n') || 'No schedule (on request only)'; } catch { return 'Could not read schedule'; }

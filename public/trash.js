@@ -1,7 +1,7 @@
-// "Manage bots": trash active bots, restore or permanently delete trashed ones.
-import { el, api, enc, when, menu, sheet, icon } from './core.js';
+// "Delete bots": pick bots and move them to the trash together; restore or permanently delete trashed ones.
+import { el, api, enc, when, menu, sheet, avatar } from './core.js';
 
-const s = sheet('trash-manage', 'Manage bots');
+const s = sheet('trash-manage', 'Delete bots');
 const err = el('div', 'err-text');
 
 const NAME_RE = /^[a-z][a-z0-9-]{0,30}[a-z0-9]$/;
@@ -25,24 +25,35 @@ function card(name, sub, buttons) {
   return c;
 }
 
-// label: text, or an icon node (then it is the trash button)
-function btn(label, cls, fn) {
-  const b = el('button', cls, typeof label === 'string' ? label : null); b.onclick = fn;
-  if (typeof label !== 'string') { b.append(label); b.setAttribute('aria-label', 'Move to trash'); b.title = 'Move to trash'; }
-  return b;
-}
+function btn(label, cls, fn) { const b = el('button', cls, label); b.onclick = fn; return b; }
 
 async function render() {
   let st, trash;
   try { [st, trash] = await Promise.all([api('/state'), api('/trash')]); } catch (e) { err.textContent = e.message; s.main.replaceChildren(err); return; }
   const list = el('div');
-  list.append(err, el('div', 'hint', 'Active bots'));
-  const active = [...st.bots, ...(st.errors || []).filter(e => NAME_RE.test(e.name)).map(e => ({ name: e.name, description: 'Description unreadable' }))];
+  list.append(err, el('div', 'hint', 'Select bots to delete'));
+  const active = [...st.bots, ...(st.errors || []).filter(e => NAME_RE.test(e.name)).map(e => ({ name: e.name, description: 'Description unreadable' }))]
+    .filter(b => b.name !== 'builder'); // the builder makes new bots: it stays
+  const picked = new Set();
+  const del = btn('Delete selected', 'danger wide', () => {
+    const names = [...picked];
+    if (!confirm(`Move ${names.length} bot${names.length > 1 ? 's' : ''} to the trash? ${names.join(', ')}\nThey can be restored within 7 days.`)) return;
+    run(async () => {
+      const failed = [];
+      for (const n of names) { try { await api(`/bots/${enc(n)}/trash`, {}); } catch (e) { failed.push(`${n}: ${e.message}`); } }
+      if (failed.length) throw new Error(failed.join('\n'));
+    });
+  });
+  const sync = () => { del.disabled = !picked.size; del.textContent = picked.size ? `Delete selected (${picked.size})` : 'Delete selected'; };
+  const group = el('div', 'group');
   for (const b of active) {
-    list.append(card(b.name, b.description || '', b.name === 'builder' ? [] : [
-      btn(icon('trash', 18), 'danger ico', () => { if (confirm(`Move ${b.name} to trash? It can be restored within 7 days.`)) run(() => api(`/bots/${enc(b.name)}/trash`, {})); }),
-    ]));
+    const row = el('label', 'grow selrow'), box = el('input'), body = el('div', 'body');
+    box.type = 'checkbox'; box.onchange = () => { box.checked ? picked.add(b.name) : picked.delete(b.name); sync(); };
+    body.append(el('div', 'name', b.name), el('div', 'sub', b.description || ''));
+    row.append(box, avatar(b.name, 'av sm'), body); group.append(row);
   }
+  if (active.length) list.append(group, del); else list.append(el('div', 'empty', 'No bots to delete'));
+  sync();
   list.append(el('div', 'hint', 'Trash'));
   if (!trash.length) list.append(el('div', 'empty', 'Trash is empty'));
   for (const t of trash) {
@@ -59,4 +70,4 @@ async function render() {
   s.main.replaceChildren(list);
 }
 
-menu('Manage bots', () => { s.open(); render(); });
+menu('Delete bots', () => { s.open(); render(); });

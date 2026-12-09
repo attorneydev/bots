@@ -39,12 +39,10 @@ test('tempC prefers x86_pkg_temp, else max, else null', () => {
 
 function harness(over = {}) {
   let n = 0, fn = null, clears = 0, started = 0, clock = 0;
-  const early = [];
   const f = createMonitorFeature({ cfg: {}, deps: {
     stat: () => (n++ % 2 ? STAT2 : STAT1), meminfo: () => MEM, netdev: () => NET1, temps: () => [{ type: 'x86_pkg_temp', milli: 50000 }],
     disk: () => 12.3, now: () => (clock += 3000),
     setInterval: cb => { fn = cb; started++; return { unref() {} }; }, clearInterval: () => { clears++; fn = null; },
-    setTimeout: cb => { early.push(cb); },
     ...over,
   } });
   const client = () => {
@@ -53,7 +51,7 @@ function harness(over = {}) {
     return { req, res, out, ended: () => ended };
   };
   const frames = c => c.out.filter(s => s.startsWith('data: ')).map(s => JSON.parse(s.slice(6)));
-  return { f, client, frames, started: () => started, clears: () => clears, fire: () => fn?.(), early };
+  return { f, client, frames, started: () => started, clears: () => clears, fire: () => fn?.() };
 }
 const open = (f, c) => f.route({ seg: ['monitor'], method: 'GET', req: c.req, res: c.res });
 
@@ -112,14 +110,4 @@ test('a client that stopped reading is dropped', () => {
   a.res.writableLength = 1e6; a.res.destroy = () => {};
   fire();
   assert.equal(clears(), 1);
-});
-test('first frame comes early, once; not after the last client left', () => {
-  const { f, client, frames, early } = harness();
-  const a = client(); open(f, a);
-  assert.equal(early.length, 1);
-  early[0](); assert.equal(frames(a).length, 1);
-  const b = client(); open(f, b); assert.equal(early.length, 1, 'only when the timer starts');
-  a.req.emit('close'); b.req.emit('close');
-  const c = client(); open(f, c); early[0](); // stale early tick of the old timer
-  assert.equal(frames(c).length, 0);
 });

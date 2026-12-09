@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header class="top"><h1>Bots</h1><div id="mon"></div><div class="acts"><button id="more" class="icon-btn" aria-label="Menu" data-icon="dots"></button></div></header>
+<header class="top"><h1>Bots</h1><div id="mon"></div><button id="more" class="icon-btn" aria-label="Settings" title="Settings" data-icon="gear"></button></header>
 <div class="banner warn" id="pausedbar" role="status" hidden><span>All bots are paused. Scheduled jobs are waiting.</span><button id="unpause">Resume</button></div>
 <main id="list"></main>
 <button id="newbot" class="pri fab" data-icon="plus" data-size="24" aria-label="New bot" title="New bot"></button>
@@ -21,8 +21,7 @@
 <div class="sheet" id="chat">
   <header class="bar"><button id="back" class="icon-btn" aria-label="Back" data-icon="back"></button>
     <div class="av sm" id="cav" aria-hidden="true"></div>
-    <div class="who"><b id="ctitle"></b><div class="stat" id="cstat"></div></div>
-    <label class="sw" title="Pause"><input type="checkbox" id="pause" aria-label="Pause"><span></span></label></header>
+    <div class="who"><b id="ctitle"></b><div class="stat" id="cstat"></div></div></header>
   <div id="msgs"></div>
   <div class="composer">
     <div class="opts">

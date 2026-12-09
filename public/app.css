@@ -56,8 +56,8 @@ textarea.instr { min-height:60vh; font-family:ui-monospace, monospace; font-size
 input::placeholder, textarea::placeholder { color:var(--faint); }
 
 /* home */
-.top { display:flex; align-items:center; gap:8px; padding:14px 8px 12px 20px; }
-.top .acts { display:flex; align-items:center; gap:4px; margin-left:auto; flex:none; }
+.top { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:8px; padding:14px 8px 12px 20px; }
+.top #more { justify-self:end; }
 #pausedbar { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 #pausedbar button { min-height:34px; height:34px; font-size:13px; padding:0 12px; flex:none; }
 h1 { font:600 30px/1 var(--head); letter-spacing:-.02em; margin:0; }
@@ -219,3 +219,23 @@ button.grow svg { color:var(--faint); }
 .pull.ready { border-color:var(--fg); border-top-color:transparent; }
 .pull.spin { animation:pullspin .7s linear infinite; }
 @keyframes pullspin { to { transform:translate(-50%, 70px) rotate(360deg); } }
+
+/* delete bots: pick rows */
+.selrow { min-height:64px; gap:12px; }
+.selrow input { width:22px; height:22px; margin:0; flex:none; accent-color:var(--fg); }
+.selrow .body { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+button.wide { width:100%; margin:14px 0 22px; }
+
+/* profile: tabs */
+.tabs { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px; margin:6px 0 16px; background:var(--surface); border-radius:14px; }
+button.tab { min-height:38px; border:0; border-radius:10px; background:transparent; color:var(--mut); font-size:14px; }
+button.tab.on { background:var(--acc-bg); color:var(--fg); }
+.panel { display:flex; flex-direction:column; gap:12px; }
+.panel .cap { margin-top:10px; }
+.toggle-row .body { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.toggle-row .sub, .routine .sub { white-space:normal; font-size:13px; }
+.routine { flex-direction:column; align-items:stretch; gap:4px; padding:12px 16px; }
+.routine .l1 { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+.routine .l1 b { font-weight:600; font-size:14.5px; }
+.tag { align-self:flex-start; font-size:11px; color:var(--faint); border:1px solid var(--line); border-radius:999px; padding:1px 8px; }
+.err-text { white-space:pre-line; }

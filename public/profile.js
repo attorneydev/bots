@@ -1,24 +1,29 @@
-// Bot profile: tap the avatar or name in a chat header to read and edit the bot's instructions (its CLAUDE.md).
-import { $, el, api, enc, sheet } from './core.js';
+// Bot profile: tap the avatar or name in a chat header. Tabs: Instructions (its CLAUDE.md, editable) and
+// Routines (on/off switch and its scheduled runs). Delete bot at the bottom.
+import { $, el, api, enc, sheet, when, schedWhen } from './core.js';
 
-const s = sheet('profile', 'Instructions');
+const s = sheet('profile', '');
+const titleEl = document.querySelector('#profile .title');
+const tabs = el('div', 'tabs'), panels = { instructions: el('div', 'panel'), routines: el('div', 'panel') };
+tabs.setAttribute('role', 'tablist');
+const tabBtn = {};
+for (const [id, label] of [['instructions', 'Instructions'], ['routines', 'Routines']]) {
+  const b = el('button', 'tab', label); b.setAttribute('role', 'tab'); b.onclick = () => show(id);
+  tabBtn[id] = b; tabs.append(b);
+}
+const del = el('button', 'danger wide', 'Delete bot'), delErr = el('div', 'err-text');
+let name = null, current = 'instructions';
+
+function show(id) {
+  current = id;
+  for (const [k, b] of Object.entries(tabBtn)) { b.setAttribute('aria-selected', String(k === id)); b.classList.toggle('on', k === id); }
+  for (const [k, p] of Object.entries(panels)) p.hidden = k !== id;
+}
+
+// ---- Instructions
 const text = el('textarea', 'instr'), err = el('div', 'err-text'), save = el('button', 'pri', 'Save'), hint = el('div', 'hint');
 text.spellcheck = false;
-let name = null, saved = '';
-
-async function open() {
-  name = $('ctitle').textContent;
-  if (!name) return;
-  s.main.replaceChildren(el('div', 'hint', 'Loading…'));
-  s.open();
-  try {
-    const d = await api(`/bots/${enc(name)}/instructions`);
-    text.value = saved = d.text; text.readOnly = !d.editable; save.hidden = !d.editable;
-    hint.textContent = d.editable ? 'Changes apply in a new chat.' : 'This bot is managed from the repo; it cannot be edited here.';
-    err.textContent = ''; save.disabled = true;
-    s.main.replaceChildren(el('div', 'hint', name), text, hint, err, save);
-  } catch (e) { s.main.replaceChildren(el('div', 'banner', 'Error: ' + e.message)); }
-}
+let saved = '';
 text.addEventListener('input', () => { save.disabled = text.value === saved; });
 save.onclick = async () => {
   save.disabled = true; err.textContent = '';
@@ -27,8 +32,65 @@ save.onclick = async () => {
     saved = text.value; save.textContent = 'Saved'; setTimeout(() => { save.textContent = 'Save'; }, 1500);
   } catch (e) { err.textContent = 'Error: ' + e.message; save.disabled = false; }
 };
+function renderInstructions(d) {
+  text.value = saved = d.text; text.readOnly = !d.editable; save.hidden = !d.editable; save.disabled = true; err.textContent = '';
+  hint.textContent = d.editable ? 'Changes apply in a new chat.' : 'This bot is managed from the repo; it cannot be edited here.';
+  panels.instructions.replaceChildren(text, hint, err, save);
+}
+
+// ---- Routines
+function renderRoutines(d) {
+  const p = panels.routines, rerr = el('div', 'err-text');
+  const group = el('div', 'group'), row = el('label', 'grow toggle-row'), copy = el('div', 'body');
+  const sw = el('span', 'sw'), box = el('input'), knob = el('span');
+  box.type = 'checkbox'; box.checked = d.bot.status !== 'paused'; box.setAttribute('aria-label', 'Active');
+  box.onchange = async () => {
+    rerr.textContent = '';
+    try { await api(`/bots/${enc(name)}/${box.checked ? 'unpause' : 'pause'}`, {}); } catch (e) { rerr.textContent = e.message; box.checked = !box.checked; }
+  };
+  copy.append(el('div', null, 'Active'), el('div', 'sub', 'Off: the bot does not run. No scheduled runs, no replies to messages.'));
+  sw.append(box, knob); row.append(copy, sw); group.append(row);
+  const list = el('div', 'group');
+  for (const r of d.schedules) {
+    const item = el('div', 'grow routine'), top = el('div', 'l1');
+    let what; try { what = schedWhen(r); } catch { what = 'Unreadable schedule'; }
+    top.append(el('b', null, what), el('span', 'when', r.next ? 'next: ' + when(r.next) : ''));
+    item.append(top, el('div', 'sub', String(r.prompt ?? '')));
+    if (r.source === 'bot') item.append(el('div', 'tag', 'added by the bot'));
+    list.append(item);
+  }
+  p.replaceChildren(group, rerr, el('div', 'cap', 'Routines'),
+    d.schedules.length ? list : el('div', 'empty', 'No routines. The bot runs only when you message it.'));
+}
+
+async function open() {
+  name = $('ctitle').textContent;
+  if (!name) return;
+  titleEl.textContent = name;
+  panels.instructions.replaceChildren(el('div', 'hint', 'Loading…')); panels.routines.replaceChildren();
+  del.hidden = true; delErr.textContent = '';
+  s.main.replaceChildren(tabs, panels.instructions, panels.routines, del, delErr);
+  show(current);
+  s.open();
+  try {
+    const [ins, d] = await Promise.all([api(`/bots/${enc(name)}/instructions`), api(`/bots/${enc(name)}`)]);
+    renderInstructions(ins); renderRoutines(d);
+    del.hidden = !ins.editable || name === 'builder';
+  } catch (e) { panels.instructions.replaceChildren(el('div', 'banner', 'Error: ' + e.message)); }
+}
+
+del.onclick = async () => {
+  if (!confirm(`Move ${name} to the trash? It can be restored within 7 days.`)) return;
+  del.disabled = true; delErr.textContent = '';
+  try {
+    await api(`/bots/${enc(name)}/trash`, {});
+    s.close(); $('back').click(); // back to the list, which reloads
+  } catch (e) { delErr.textContent = e.message; }
+  del.disabled = false;
+};
+
 for (const n of [$('cav'), $('ctitle')]) {
-  n.removeAttribute('aria-hidden'); n.setAttribute('role', 'button'); n.tabIndex = 0; n.setAttribute('aria-label', 'Open instructions');
+  n.removeAttribute('aria-hidden'); n.setAttribute('role', 'button'); n.tabIndex = 0; n.setAttribute('aria-label', 'Open profile');
   n.onclick = open;
   n.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
 }

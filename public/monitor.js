@@ -1,6 +1,6 @@
 // Live server monitor chip in the home header (#mon): every reading in a 3x2 grid. EventSource only while visible.
 const fmtBps = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB/s` : `${Math.round(n / 1024)} KB/s`;
-const STALE_MS = 12000; // two missed 5 s frames
+const STALE_MS = 3500; // three missed 1 s frames
 
 const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const chip = mk('div', 'mon');
