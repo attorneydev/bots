@@ -5,15 +5,14 @@ const STALE_MS = 12000; // two missed 5 s frames
 const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const chip = mk('div', 'mon');
 chip.hidden = true;
-const part = (label, lead) => {
+const part = label => {
   const s = mk('span'), b = mk('b');
-  if (lead) s.append(mk('i', 'dot'));
   if (label) s.append(mk('em', null, label));
   s.append(b); chip.append(s);
   return [s, b];
 };
 // 3 columns x 2 rows, filled row by row
-const [, cpuV] = part('CPU', true), [, ramV] = part('RAM'), [, degV] = part('');
+const [, cpuV] = part('CPU'), [, ramV] = part('RAM'), [, degV] = part('');
 const [, diskV] = part('Disk'), [, downV] = part('↓'), [, upV] = part('↑');
 document.getElementById('mon').append(chip);
 
