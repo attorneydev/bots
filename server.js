@@ -13,9 +13,10 @@ import { createMonitorFeature } from './lib/monitor.js';
 import { createVaultFeature } from './lib/vault.js';
 import { createBotAdminFeature } from './lib/botadmin.js';
 import { createSecretRunFeature } from './lib/secretrun.js';
+import { createConnectorsFeature } from './lib/connectors.js';
 import { createNightFeature } from './lib/night.js';
 
-export const DEFAULT_FEATURES = [createPushFeature, createMonitorFeature, createVaultFeature, createBotAdminFeature, createSecretRunFeature, createNightFeature];
+export const DEFAULT_FEATURES = [createPushFeature, createMonitorFeature, createVaultFeature, createBotAdminFeature, createSecretRunFeature, createConnectorsFeature, createNightFeature];
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 

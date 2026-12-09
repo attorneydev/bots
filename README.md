@@ -115,6 +115,20 @@ shell, with the secrets passed as systemd credentials. systemd's variable expans
 reaches the program literally. stdout and stderr are cut to 64 KB each and any secret value of 8
 or more characters in them is replaced with `[redacted]`. Limits: 30 calls per bot per hour; one `secret-run` per bot at a time and 4 on the machine (otherwise the reply is `busy`, which does not count against the hourly limit).
 
+### Connectors (remote MCP servers)
+
+A bot can use a remote MCP server (streamable HTTP) without ever holding its credentials. The owner defines connectors in
+`<BOTS_HOME>/_connectors.json` (mode 600, read on each call; example in `examples/connectors.json`, Mixpanel EU) and lists
+the ids in the bot's `bot.json`: `"connectors": ["mixpanel"]`. Each entry has an `https` `url`, `auth`
+(`scheme`, `user`, `secret`; the last two are vault refs `shared:<name>` or `bot:<name>`; the header is
+`<scheme> base64(user:secret)`) and `allowTools`.
+
+The run's `mcp.json` points Claude Code at `bots mcp <id>`, a stdio bridge that only talks to the bot's ctl socket. The
+server checks that the bot lists the connector, reads the vault, calls the upstream and returns the reply; credentials never
+reach the bot's files, argv or env. Tools are allowlisted: `tools/call` of an unlisted tool is refused without contacting
+the upstream, `tools/list` is filtered, and hidden tool names are logged once per process (`connector <id>: hiding tool X`)
+so the owner can extend `allowTools`. Allowed tools appear to the bot as `mcp__<id>__<tool>`.
+
 ### Bundled data tools
 
 Two read-only tools are installed with each release at `<BOTS_OPT>/current/tools/` and are meant to be wired up through `secret-run`;
