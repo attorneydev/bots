@@ -78,11 +78,13 @@ function renderList() {
     for (const b of bots) listRow(list, b);
   }
 }
-// Subtitle: the start of the bot's last reply (plain text), else its description.
+// Subtitle: the latest message in the chat, plain text: the bot's reply, or your message while it has none yet.
+const plainText = t => String(t || '').replace(/```[\s\S]*?```/g, ' ').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*`#>|]+/g, '').replace(/\s+/g, ' ').trim();
 const preview = b => {
-  const t = b.lastRun?.resultText || b.lastRun?.error || '';
-  const plain = t.replace(/```[\s\S]*?```/g, ' ').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*`#>|]+/g, '').replace(/\s+/g, ' ').trim();
-  return plain.slice(0, 160) || b.description || '';
+  const r = b.lastRun;
+  if (!r) return b.description || '';
+  const reply = plainText(r.resultText || r.error);
+  return (reply || 'You: ' + plainText(r.prompt)).slice(0, 160);
 };
 function listRow(list, b) {
   const row = el('a', 'brow' + (b.name === cur ? ' sel' : '') + (unread(b) ? ' unread' : '')), body = el('div', 'body'), top = el('div', 'l1');
