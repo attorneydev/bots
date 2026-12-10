@@ -1,1 +1,10 @@
-{ "name": "bots", "private": true, "type": "module", "scripts": { "start": "node server.js", "test": "node --test 'test/*.test.js'" } }
+{
+  "name": "bots",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "repository": { "type": "git", "url": "git+https://github.com/<owner>/bots.git" },
+  "scripts": { "start": "node server.js", "test": "node --test 'test/*.test.js'" }
+}
