@@ -44,6 +44,7 @@ const engine = {
   projects: () => [{ id: 'merge', name: 'Merge', hasIcon: true }],
   projectIcon: id => (id === 'merge' ? path.join(tmp, 'merge.png') : null),
   notices: () => [],
+  markSeen: n => calls.push({ seen: n }),
   bot: n => (n === 'news' ? { bot: { name: 'news' }, schedules: [], runs: [] } : null),
   runView: (b, id) => { const r = store.get(b, id); if (!r) return null; const { unit, ...v } = r; return v; },
   events: () => [{ type: 'text', text: 'hi' }],

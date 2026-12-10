@@ -737,3 +737,13 @@ test('routines: pause skips the run, resume and delete; bot.json and bot-added e
   assert.equal(t.engine.routine('ghost', 'd0', 'delete').status, 404);
   await t.idleDone();
 });
+
+test('seen: starts with everything read, markSeen moves one bot', async () => {
+  const t = mk();
+  const first = t.engine.bot('alpha').bot.seenAt;
+  assert.ok(first && t.engine.bot('beta').bot.seenAt === first);
+  await wait(5);
+  t.engine.markSeen('alpha');
+  assert.ok(t.engine.bot('alpha').bot.seenAt > first);
+  assert.equal(t.engine.bot('beta').bot.seenAt, first);
+});

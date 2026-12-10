@@ -39,18 +39,16 @@ function statusLine(b) {
 }
 
 hooks.renamed.push(() => loadList());
-// Unread: a bot's last finished reply is newer than when this device last had its chat open.
-let seen = JSON.parse(localStorage.getItem('bots.seen') || 'null');
-function markSeen(name) {
-  if (!seen || document.hidden) return;
-  const b = state?.bots.find(x => x.name === name), was = b && unread(b);
-  seen[name] = Date.now(); localStorage.setItem('bots.seen', JSON.stringify(seen));
-  if (was) renderList(); // clear its dot now, not at the next poll
+// Unread: a bot's last finished reply is newer than when its chat was last open (kept on the server, so every device agrees).
+const unread = b => ['done', 'error'].includes(b.lastRun?.status) && Date.parse(b.lastRun.endedAt || b.lastRun.createdAt) > (b.seenAt ? Date.parse(b.seenAt) : 0);
+function markSeen(bot) { // bot: a fresh bot view; tells the server only when something was unread
+  if (document.hidden || !unread(bot)) return;
+  const at = new Date().toISOString(), inList = state?.bots.find(x => x.name === bot.name);
+  bot.seenAt = at; if (inList) { inList.seenAt = at; inList.lastRun = bot.lastRun; renderList(); }
+  api(`/bots/${enc(bot.name)}/seen`, {}).catch(() => {});
 }
-const unread = b => !!seen && ['done', 'error'].includes(b.lastRun?.status) && Date.parse(b.lastRun.endedAt || b.lastRun.createdAt) > (seen[b.name] ?? 0);
 async function loadList() {
   try { state = await api('/state'); } catch (e) { $('list').replaceChildren(el('div', 'banner', 'Error: ' + e.message)); return; }
-  if (!seen) { seen = Object.fromEntries(state.bots.map(b => [b.name, Date.now()])); localStorage.setItem('bots.seen', JSON.stringify(seen)); } // first visit: nothing is new
   try { renderList(); } catch (e) { console.error(e); }
 }
 
@@ -168,7 +166,7 @@ async function loadChat() {
 }
 
 function renderChat(d) {
-  markSeen(d.bot.name);
+  markSeen(d.bot);
   $('ctitle').textContent = d.bot.displayName || d.bot.name; $('ctitle').dataset.name = d.bot.name; paintAvatar($('cav'), d.bot.displayName || d.bot.name);
   const busy = d.bot.status === 'running' || d.bot.status === 'queued';
   $('cstat').className = 'stat ' + (busy ? 'run' : 'mut');
