@@ -111,3 +111,14 @@ test('limited: auth wins, error result required, context limit is not a usage li
   assert.equal(outcome(ok).limited, false);
   assert.equal(outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: true, result: 'Context limit reached' }))).limited, false);
 });
+
+test('toolSummary: plain lines per tool', async () => {
+  const { toolSummary } = await import('../lib/stream.js');
+  assert.equal(toolSummary('Bash', { command: 'ls -la', description: 'List project files' }), 'List project files');
+  assert.equal(toolSummary('Bash', { command: 'ls' }), 'Running a command');
+  assert.equal(toolSummary('WebFetch', { url: 'https://apps.apple.com/app/id1' }), 'Reading apps.apple.com');
+  assert.equal(toolSummary('Read', { file_path: '/srv/x/project/app/README.md' }), 'Reading README.md');
+  assert.equal(toolSummary('TodoWrite', { todos: [{ content: 'a', status: 'completed' }, { content: 'b', activeForm: 'Checking ranks', status: 'in_progress' }] }), 'Checking ranks');
+  assert.equal(toolSummary('mcp__mixpanel__Run-Query', {}), 'mixpanel: Run Query');
+  assert.equal(toolSummary('Weird', null), 'Weird');
+});

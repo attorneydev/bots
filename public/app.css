@@ -294,3 +294,7 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .brow.unread .av { border:2px solid var(--fg); }
 .brow.unread .name { font-weight:700; }
 .brow.unread .when::before { content:''; display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--fg); margin-right:6px; vertical-align:1px; }
+
+/* live bubble: what the bot is doing right now */
+.bubble .doing { font-size:13px; color:var(--mut); font-style:italic; margin-top:6px; }
+.bubble .doing:first-child { margin-top:0; }

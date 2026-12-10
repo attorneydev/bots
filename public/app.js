@@ -105,7 +105,12 @@ checkUpdate();
 
 // ---- events (shared by live stream and run detail)
 function addEvent(box, e, chat = false) {
-  if (chat && (e.type === 'tool' || e.type === 'tool_result')) return; // commands and their output only in the run detail
+  if (chat && e.type === 'tool_result') return; // commands and their output only in the run detail
+  if (chat && e.type === 'tool') { // one plain line about what the bot is doing, replaced as it goes
+    let d = box.querySelector(':scope > .doing');
+    if (!d) { d = el('div', 'doing'); d.setAttribute('role', 'status'); box.append(d); }
+    d.textContent = e.summary || e.name; box.append(d); return;
+  }
   if (e.type === 'text') {
     let t = box.lastElementChild;
     if (!t || !t.classList.contains('txt')) { t = el('div', 'txt'); t.raw = ''; box.append(t); }
