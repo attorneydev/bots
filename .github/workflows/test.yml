@@ -7,5 +7,5 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm test
+      - run: sudo apt-get install -y gpg jq && npm test
       - run: bash -n install.sh uninstall.sh && shellcheck install.sh uninstall.sh bin/bots-secrets deploy/*.sh

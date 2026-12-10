@@ -302,6 +302,7 @@ fi
 if [ $WITH_METRICS = 1 ]; then
   say "metrics timer"
   command -v jq >/dev/null || warn "jq is required by bots-metrics.sh: apt install jq"
+  run install -d -m 755 /var/lib/bots-metrics
   timer_unit bots-metrics "" "$DIR/deploy/bots-metrics.sh" ""
 fi
 

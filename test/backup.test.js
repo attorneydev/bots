@@ -102,7 +102,8 @@ test('verify rejects a hand-built archive with a claude dir', (t) => {
   assert.match(r.stdout, /forbidden path/);
 });
 
-test('offsite round trip through a local bare repo', (t) => {
+const hasGpg = spawnSync('gpg', ['--version']).status === 0;
+test('offsite round trip through a local bare repo', { skip: !hasGpg && 'gpg not installed' }, (t) => {
   const f = fixture(t);
   for (let i = 0; i < 3000; i++) f.w(path.join(f.data, `alpha/memory/bulk/file-with-a-longish-name-${i}.md`)); // listing > 64 KB (SIGPIPE regression)
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'off-'));
