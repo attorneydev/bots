@@ -9,7 +9,7 @@ const USAGE = `usage:
   bots schedule update ID [--freq F] [--time HH:MM] [--day N] [--prompt TEXT]
   bots schedule remove ID
   bots notify TEXT
-  bots secret-run ID [--name VALUE ...]
+  bots secret-run ID [--name VALUE ...] [< stdin text]
   bots mcp ID   (stdio MCP bridge, started by Claude Code)
   bots night list
   bots night COMMAND...`;
@@ -76,6 +76,19 @@ else if (cmd === 'secret-run' && rest[0]) req = { cmd, args: [rest[0]], data: se
 else if (cmd === 'night' && rest[0] === 'list' && rest.length === 1) req = { cmd, args: ['list'], data: {} };
 else if (cmd === 'night' && rest.length >= 1) req = { cmd, args: ['add'], data: { command: rest.join(' ') } };
 else die(USAGE);
+
+// a command defined with "stdin": true gets what is piped in (at most 64 KB)
+if (cmd === 'secret-run' && !process.stdin.isTTY) {
+  const chunks = [];
+  let n = 0;
+  // an inherited stdin that never delivers anything must not hang the call: no first byte within 2 s means no stdin
+  const idle = setTimeout(() => process.stdin.destroy(), 2000);
+  try {
+    for await (const ch of process.stdin) { clearTimeout(idle); n += ch.length; if (n > 65536) die('stdin is larger than 64 KB'); chunks.push(ch); }
+  } catch { /* destroyed */ }
+  clearTimeout(idle);
+  if (n) req.stdin = Buffer.concat(chunks).toString('utf8');
+}
 
 const sock = process.env.BOTS_SOCK;
 if (!sock) die('BOTS_SOCK is not set');

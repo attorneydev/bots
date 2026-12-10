@@ -138,7 +138,7 @@ unknown, missing or extra arg, a secret that does not exist, or an id the bot do
 runs. The command runs in its own transient unit (dynamic user, no home, same network restrictions as bot runs), without a
 shell, with the secrets passed as systemd credentials. systemd's variable expansion is off, so `$VAR` in an argument
 reaches the program literally. stdout and stderr are cut to 64 KB each and any secret value of 8
-or more characters in them is replaced with `[redacted]`. Limits: 30 calls per bot per hour; one `secret-run` per bot at a time and 4 on the machine (otherwise the reply is `busy`, which does not count against the hourly limit).
+or more characters in them is replaced with `[redacted]`. A command defined with `"stdin": true` also receives text piped to the bot's call (`bots secret-run <id> --flag v < file`, at most 64 KB, read only when stdin is not a terminal and not empty); it reaches the program as its standard input. For any other command a call with stdin is refused, and without stdin the program gets an empty one. The unit also gets `BOTS_BOT=<bot>` in its environment. Limits: 30 calls per bot per hour; one `secret-run` per bot at a time and 4 on the machine (otherwise the reply is `busy`, which does not count against the hourly limit).
 
 ### Connectors (remote MCP servers)
 
@@ -156,13 +156,15 @@ so the owner can extend `allowTools`. Allowed tools appear to the bot as `mcp__<
 
 ### Bundled data tools
 
-Two read-only tools are installed with each release at `<BOTS_OPT>/current/tools/` and are meant to be wired up through `secret-run`;
+Three tools are installed with each release at `<BOTS_OPT>/current/tools/` and are meant to be wired up through `secret-run`;
 ready-made entries are in `examples/commands.json` (copy what you need into `_commands.json`).
 
 - `asc.mjs` (App Store Connect): `apps`, `keywords --app`, `ranks --app --locale --country` (public iTunes Search ranks per keyword, rate limited, needs `timeoutSec` 120), `sales --date` (daily downloads, updates, in-app units, proceeds per currency). Vault entries: `asc-key-id`, `asc-issuer-id`, `asc-private-key` (the `.p8` may be pasted on one line), and `asc-vendor-number` for `sales` (all `shared:`).
 - `mixpanel.mjs`: `projects` (ids and names the service account can read), `events --project`, `count --project --event --from --to [--type unique|general]` (daily counts, at most 92 days; `--region eu|us|in`, default `eu`). Vault entries: `mixpanel-user`, `mixpanel-secret` (a service account; `shared:`).
 
-Both print one JSON document; on an API error, an unexpected response or a result that cannot be trusted they print `{ error, status, detail }` and exit 1. A bad or unknown argument or a missing vault entry exits 2 with one line on stderr. Every request has a timeout (10 s iTunes, 20 s Apple and Mixpanel).
+- `gh-issue.mjs`: `list --repo owner/name [--state open|closed|all] [--search text]` (up to 50 issues, no pull requests), `create --repo --title [--labels a,b]` and `comment --repo --number` (the body comes from stdin, 1-60000 chars, so those commands need `"stdin": true`; `create` appends an "Opened by the bots platform (<bot>)" footer and retries once without labels if GitHub rejects them). Vault entry: `github-issues-token` (`shared:`, exposed as `GITHUB_TOKEN`). The token is broad, so the tool is the limit: give each project its own command ids whose `repo` is an `enum` of that project's repos (see `gh-issues-*`, `gh-issue-new-*`, `gh-issue-comment-*` in `examples/commands.json`).
+
+All print one JSON document; on an API error, an unexpected response or a result that cannot be trusted they print `{ error, status, detail }` and exit 1. A bad or unknown argument or a missing vault entry exits 2 with one line on stderr. Every request has a timeout (10 s iTunes, 20 s Apple and Mixpanel).
 
 - `ranks` ranks at most as many keywords as fit in about 105 s (lookups start 3 s apart; the iTunes Search API allows about 20 a minute). Pass `--skip <n>` (required in the example command, `0` for the first call): the output carries `next`, the skip value for the remaining keywords, or `null` when all are done; `skipped` lists them. A locale the app does not have exits 1 and lists the available ones.
 - `sales`: proceeds of a row are `Units x |Developer Proceeds|` (a refund subtracts). In-app rows whose app has no row that day become one `{ kind: 'iap', parentSku, iapUnits, proceeds }` entry per parent SKU. A 404 with "no sales" gives `available: true` with empty `apps`; any other 404 gives `available: false` and `detail` (usually: not published yet).

@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 const BIN = path.resolve('opt/bin/bots');
 
 // Runs the CLI against a temp unix socket; resolves { req, code, out } (req = parsed request line, null if none arrived).
-async function run(argv) {
+async function run(argv, stdin) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bots-cli-'));
   const sock = path.join(dir, 's.sock');
   let line = null;
@@ -19,6 +19,7 @@ async function run(argv) {
   });
   await new Promise(r => srv.listen(sock, r));
   const p = spawn(BIN, argv, { env: { PATH: process.env.PATH, BOTS_SOCK: sock } });
+  if (stdin !== undefined) p.stdin.end(stdin); // else it stays open: the client must not wait for it
   let out = '';
   p.stdout.on('data', d => { out += d; });
   p.stderr.on('data', d => { out += d; });
@@ -52,4 +53,12 @@ test('night list and night COMMAND', async () => {
 
 test('existing commands unchanged', async () => {
   assert.deepEqual((await run(['notify', 'hi', 'there'])).req, { cmd: 'notify', args: [], data: { text: 'hi there' } });
+});
+
+test('secret-run sends piped stdin, only when there is some, and refuses more than 64 KB', async () => {
+  assert.deepEqual((await run(['secret-run', 'gh', '--n', '1'], 'a\nb')).req, { cmd: 'secret-run', args: ['gh'], data: { n: '1' }, stdin: 'a\nb' });
+  assert.equal((await run(['secret-run', 'gh'], '')).req.stdin, undefined);
+  const big = await run(['secret-run', 'gh'], 'x'.repeat(65537));
+  assert.equal(big.req, null);
+  assert.equal(big.code, 2);
 });

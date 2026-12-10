@@ -17,7 +17,7 @@ function setup(cmds, { out = { code: 0, stdout: 'ok', stderr: '' }, commands = [
   const calls = [];
   const exec = async (c, a, o) => { calls.push([c, a, o]); return typeof out === 'function' ? out() : out; };
   const f = createSecretRunFeature({ cfg, engine: { botDef: n => (n === 'mybot' ? { commands } : null) }, exec, now });
-  return { cfg, calls, run: (args, data, bot = 'mybot') => f.ctl['secret-run'](bot, args, data) };
+  return { cfg, calls, run: (args, data, bot = 'mybot', stdin) => f.ctl['secret-run'](bot, args, data, stdin) };
 }
 const good = { argv: ['/usr/bin/tool', 'p={period}x{period}', '--f'], secrets: { A_TOK: 'shared:tok', B_KEY: 'bot:key' }, args: { period: { enum: ['day', 'week'] } }, timeoutSec: 30 };
 
@@ -28,7 +28,7 @@ test('exact argv for two secrets, placeholder stays one element', async () => {
   const [cmd, a] = t.calls[0];
   assert.equal(cmd, '/usr/bin/sudo');
   assert.deepEqual(t.calls[0][2], { input: '' });
-  assert.deepEqual(a, ['systemd-run', '--pipe', '--wait', '--collect', '--quiet', '--slice=agents.slice', '--expand-environment=no', '-p', 'DynamicUser=yes', '-p', 'RuntimeMaxSec=30', '-p', 'TimeoutStopSec=5',
+  assert.deepEqual(a, ['systemd-run', '--pipe', '--wait', '--collect', '--quiet', '--slice=agents.slice', '--expand-environment=no', '--setenv', 'BOTS_BOT=mybot', '-p', 'DynamicUser=yes', '-p', 'RuntimeMaxSec=30', '-p', 'TimeoutStopSec=5',
     '-p', `LoadCredential=A_TOK:${t.cfg.secrets}/_shared/tok`, '-p', `LoadCredential=B_KEY:${t.cfg.secrets}/mybot/key`,
     '-p', 'NoNewPrivileges=yes', '-p', 'PrivateTmp=yes', '-p', 'ProtectSystem=strict', '-p', 'ProtectHome=yes',
     '-p', `TemporaryFileSystem=${hiddenRoot(t.cfg)}:ro`, '-p', 'ProtectProc=invisible', ...IP_PROPS.flatMap(p => ['-p', p]),
@@ -183,4 +183,21 @@ test('busy: global cap 4, per-bot cap 1, rejected exec frees the slot, busy spen
   const g = createSecretRunFeature({ cfg: t.cfg, engine: { botDef: () => ({ commands: ['rep'] }) }, exec: async () => { throw new Error('x'); } });
   await assert.rejects(g.ctl['secret-run']('b1', ['rep'], {}), /^Error: x$/);
   await assert.rejects(g.ctl['secret-run']('b1', ['rep'], {}), /^Error: x$/); // not 'busy'
+});
+
+test('stdin: refused without "stdin": true, passed as the unit input with it, capped at 64 KB', async () => {
+  const t = setup({ rep: good, inp: { ...good, stdin: true }, odd: { ...good, stdin: 'yes' } }, { commands: ['rep', 'inp', 'odd'] });
+  const d = { period: 'day' };
+  assert.deepEqual(await t.run(['rep'], d, 'mybot', 'text'), { ok: false, error: 'stdin not allowed' });
+  assert.equal((await t.run(['odd'], d)).ok, false); // invalid entry
+  assert.equal(t.calls.length, 0);
+  const r = await t.run(['inp'], d, 'mybot', 'line1\nline2');
+  assert.equal(r.ok, true);
+  assert.deepEqual(t.calls[0][2], { input: 'line1\nline2' });
+  assert.equal((await t.run(['inp'], d)).ok, true); // none given: empty stdin
+  assert.deepEqual(t.calls[1][2], { input: '' });
+  assert.equal((await t.run(['inp'], d, 'mybot', 'x'.repeat(65536))).ok, true);
+  assert.deepEqual(await t.run(['inp'], d, 'mybot', 'x'.repeat(65537)), { ok: false, error: 'stdin must be a string of at most 64 KB' });
+  assert.deepEqual(await t.run(['inp'], d, 'mybot', 5), { ok: false, error: 'stdin must be a string of at most 64 KB' });
+  assert.equal(t.calls.length, 3);
 });
