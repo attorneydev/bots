@@ -28,7 +28,7 @@ test('loadConfig validates BOTS_MAX_PARALLEL and BOTS_TZ', () => {
 test('regexes', () => {
   assert.ok(NAME_RE.test('my-bot') && !NAME_RE.test('a') && !NAME_RE.test('Bad') && !NAME_RE.test('x-'));
   assert.ok(RUN_ID_RE.test('20261205-101500-ab12') && !RUN_ID_RE.test('../x'));
-  assert.ok(MODEL_RE.test('claude-opus-4[1m]') && !MODEL_RE.test('-x') && !MODEL_RE.test('a b'));
+  assert.ok(MODEL_RE.test('claude-opus-4[1m]') && MODEL_RE.test('opus') && MODEL_RE.test('sonnet[1m]') && !MODEL_RE.test('-x') && !MODEL_RE.test('a b') && !MODEL_RE.test('opes'));
 });
 
 test('limitHoldMin', () => {
