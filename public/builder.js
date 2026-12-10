@@ -38,7 +38,9 @@ function buildCard(d) {
     return t;
   };
 
+  let projKey = '';
   function readView() {
+    projKey = JSON.stringify(nav.projects());
     const v = proposalView(m, nav.projects());
     const idn = el('div', 'ident'), nm = el('div', 'nm');
     nm.append(el('div', 'k', 'NEW BOT'), el('div', 'big-name', v.displayName));
@@ -113,7 +115,10 @@ function buildCard(d) {
   }
   card.append(head, body);
   paint();
-  return { card, go, approved, name: () => String(m.name ?? '').trim() };
+  // the read-only view names the project from /state, which may arrive after the first paint
+  // only when the project list changed, so an open "Show full instructions" is not collapsed by every re-render
+  const refresh = () => { if (!editing && go.textContent !== 'Approved' && JSON.stringify(nav.projects()) !== projKey) paint(); };
+  return { card, go, approved, refresh, name: () => String(m.name ?? '').trim() };
 }
 
 hooks.botMessage.push((run, b) => {
@@ -127,6 +132,7 @@ hooks.botMessage.push((run, b) => {
   if (txt) { const t = stripDraft(run.resultText); txt.innerHTML = renderMarkdown(t); if (!t) txt.closest('.bubble').hidden = true; }
   if (!cards.has(run.id)) cards.set(run.id, { ...buildCard(d), at: run.createdAt + '\0' + run.id });
   const mine = cards.get(run.id);
+  mine.refresh();
   b.append(mine.card);
   // only the newest proposal stays usable; an older card would create an outdated bot
   const newest = [...cards.values()].reduce((a, c) => (c.at > a.at ? c : a));

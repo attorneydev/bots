@@ -7,6 +7,16 @@ web app (PWA) and an API. Zero dependencies, Node >= 22.
 Why: unattended Claude agents on a home server or VPS, each isolated from the others and from the rest of the machine,
 with one place to see runs, notifications and schedules, and a vault so bots use credentials without ever reading them.
 
+<p align="center">
+  <img src="docs/screenshots/list.png" width="250" alt="Bot list grouped by project, with the latest message and next scheduled run of each bot">
+  <img src="docs/screenshots/chat.png" width="250" alt="A chat with a bot: its reply with a table, and the steps it took">
+  <img src="docs/screenshots/proposal.png" width="250" alt="The builder's new bot proposal card: engine, permissions, project, schedule, persona and responsibilities">
+</p>
+
+<p align="center"><img src="docs/screenshots/desktop.png" width="780" alt="The web app on a desktop: bot list on the left, chat on the right"></p>
+
+<p align="center"><sub>Demo data. The same web app runs on a phone (installable PWA with push notifications) and on a desktop.</sub></p>
+
 Using Claude this way is subject to Anthropic's usage policy for automated use; read
 <https://support.claude.com/en/articles/15036540> and make sure your setup complies. This README does not interpret it.
 
