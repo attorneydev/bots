@@ -190,3 +190,16 @@ test('tool publish copies, rewrites and keeps ownership; use maps secrets', asyn
   assert.deepEqual(stored.secrets, { DK_TOKEN: 'bot:daikin-token' });
   assert.equal(stored.argv[1], path.join(lib, 'tool/run.mjs')); // runs from the library copy
 });
+
+test('command set explains an invalid manifest', async () => {
+  const { createBotTools } = await import('../lib/bottools.js');
+  const { parseEntry } = await import('../lib/secretrun.js');
+  const os = await import('node:os'), fsm = await import('node:fs'), pth = await import('node:path');
+  const root = fsm.mkdtempSync(pth.join(os.tmpdir(), 'bt-'));
+  const cfg = { home: root, data: root, serverDir: root, secrets: root };
+  const t = createBotTools({ cfg, engine: { names: () => ['a1'], botDef: () => ({ name: 'a1' }) }, exec: async () => ({ code: 0 }), parseEntry, ifaces: {} });
+  const set = m => t.ctl.command('a1', ['set', 'x1'], m);
+  const r = await set({ argv: ['/usr/bin/bash', '-c', 'echo ${#X}'] });
+  assert.match(JSON.stringify(r), /placeholder without an args rule.*\$VAR/);
+  assert.match(JSON.stringify(await set({ argv: ['/usr/bin/bash'], foo: 1 })), /unknown keys foo/);
+});
