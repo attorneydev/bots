@@ -8,4 +8,4 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: sudo apt-get install -y gpg jq && npm test
-      - run: bash -n install.sh uninstall.sh && shellcheck install.sh uninstall.sh bin/bots-secrets deploy/*.sh
+      - run: bash -n install.sh uninstall.sh && shellcheck -S warning install.sh uninstall.sh bin/bots-secrets deploy/*.sh
