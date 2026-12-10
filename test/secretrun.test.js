@@ -8,7 +8,7 @@ import { IP_PROPS, hiddenRoot } from '../lib/unit.js';
 
 function setup(cmds, { out = { code: 0, stdout: 'ok', stderr: '' }, commands = ['rep'], now } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-'));
-  const cfg = { home: path.join(root, 'srv/home'), secrets: path.join(root, 'srv/secrets'), data: path.join(root, 'srv/data'), opt: '/opt/bots', current: '/opt/bots/current', sudo: '/usr/bin/sudo', operatorClaudeMd: path.join(root, 'srv/home/CLAUDE.md') };
+  const cfg = { home: path.join(root, 'srv/home'), secrets: path.join(root, 'srv/secrets'), data: path.join(root, 'srv/data'), serverDir: path.join(root, 'srv/data/_server'), opt: '/opt/bots', current: '/opt/bots/current', sudo: '/usr/bin/sudo', operatorClaudeMd: path.join(root, 'srv/home/CLAUDE.md') };
   fs.mkdirSync(cfg.home, { recursive: true });
   for (const s of ['_shared', 'mybot']) fs.mkdirSync(path.join(cfg.secrets, s), { recursive: true });
   fs.writeFileSync(path.join(cfg.secrets, '_shared/tok'), 'sharedvalue-123\n');

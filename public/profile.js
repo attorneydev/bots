@@ -79,7 +79,22 @@ function renderRoutines(d) {
     list.append(item);
   }
   p.replaceChildren(group, rerr, el('div', 'cap', 'Routines'),
-    d.schedules.length ? list : el('div', 'empty', 'No routines. The bot runs only when you message it.'));
+    d.schedules.length ? list : el('div', 'empty', 'No routines. The bot runs only when you message it.'), ...renderTools(d));
+}
+
+// ---- Tools (commands the bot defined itself; read-only)
+function renderTools(d) {
+  const list = d.commands ?? [];
+  if (!list.length) return [];
+  const g = el('div', 'group');
+  for (const c of list) {
+    const row = el('div', 'grow routine'), bits = [];
+    if (c.secrets.length) bits.push('secrets: ' + c.secrets.join(', '));
+    if (c.allowHosts.length) bits.push('LAN: ' + c.allowHosts.join(', '));
+    row.append(el('b', null, c.id), ...(c.description ? [el('div', 'sub', c.description)] : []), ...(bits.length ? [el('div', 'sub', bits.join(' · '))] : []));
+    g.append(row);
+  }
+  return [el('div', 'cap', 'Tools'), g];
 }
 
 // ---- Settings: display name (the slug stays the id), model, effort

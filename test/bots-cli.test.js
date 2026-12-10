@@ -62,3 +62,15 @@ test('secret-run sends piped stdin, only when there is some, and refuses more th
   assert.equal(big.req, null);
   assert.equal(big.code, 2);
 });
+
+test('secret-ask, tools, command and tool requests', async () => {
+  assert.deepEqual((await run(['secret-ask', 'tok', '--label', 'A token', '--why', 'because'])).req, { cmd: 'secret-ask', args: ['tok'], data: { label: 'A token', why: 'because' } });
+  assert.deepEqual((await run(['secret-ask', '--list'])).req.args, ['--list']);
+  assert.deepEqual((await run(['tools'])).req, { cmd: 'tools', args: [], data: {} });
+  assert.deepEqual((await run(['command', 'set', 'x-cmd'], '{"argv":["/usr/bin/jq"]}')).req, { cmd: 'command', args: ['set', 'x-cmd'], data: { argv: ['/usr/bin/jq'] } });
+  assert.equal((await run(['command', 'set', 'x-cmd'], 'not json')).req, null);
+  assert.deepEqual((await run(['command', 'use', 'lib', '--as', 'mine'])).req, { cmd: 'command', args: ['use', 'lib'], data: { as: 'mine' } });
+  assert.deepEqual((await run(['command', 'enable', 'op'])).req.args, ['enable', 'op']);
+  assert.deepEqual((await run(['tool', 'publish', 'lib', '--description', 'D'])).req, { cmd: 'tool', args: ['publish', 'lib'], data: { description: 'D' } });
+  for (const argv of [['secret-ask', 'tok', '--bogus', 'x'], ['command', 'remove'], ['tool', 'publish']]) assert.equal((await run(argv)).req, null);
+});

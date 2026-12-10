@@ -20,7 +20,7 @@ Using Claude this way is subject to Anthropic's usage policy for automated use; 
 
 ```
 bin/bots-admin init                     # users, directories, shared _common.md, builder bot (safe to re-run)
-                                        # note: _common.md is copied only when missing; on an existing install edit <BOTS_HOME>/_common.md by hand (see templates/_common.md: `bots night`, `bots secret-run`)
+                                        # note: _common.md is copied only when missing; on an existing install edit <BOTS_HOME>/_common.md by hand (see templates/_common.md: `bots night`, `bots secret-run`, and the tools/secret-ask section: copy it over after each update that changes it)
 bin/bots-admin install                  # copy guard, wrapper and bin helpers to /opt/bots/current
 bin/bots-admin create mybot --description "what it does"
 bin/bots-admin list
@@ -133,12 +133,23 @@ Then the bot runs `bots secret-run daily-report --period week`. Rules: `argv[0]`
 `argv` needs an `args.x` rule, either `{ "enum": [...] }` or `{ "pattern": "<regex>" }` (a pattern must match the whole
 value; it is anchored for you); env names match
 `^[A-Z][A-Z0-9_]{0,63}$`; `timeoutSec` is 1-120 (default 60); `shared:<name>` is read from `_shared`, `bot:<name>` from
-the calling bot's own scope. An optional `"env": { "NAME": "literal" }` sets fixed, non-secret environment variables on the unit (names as above, not `BOTS_BOT` and not also a secret; values are plain strings of at most 200 characters without control characters). Only the operator writes them; a bot cannot change them. An invalid entry disables only that id. Args are strings of at most 200 characters without control characters; an
+the calling bot's own scope. An optional `"env": { "NAME": "literal" }` sets fixed, non-secret environment variables on the unit (names as above, not `BOTS_BOT` and not also a secret; values are plain strings of at most 200 characters without control characters). Only the operator writes them; a bot cannot change them. An optional `"description"` (at most 200 characters) is shown in `bots tools`, and `"selfEnable": true` lets a bot add the command for itself with `bots command enable ID` (`disable` undoes it; the list is kept server-side, and the flag is checked on every run). An invalid entry disables only that id. Args are strings of at most 200 characters without control characters; an
 unknown, missing or extra arg, a secret that does not exist, or an id the bot does not list is refused before anything
 runs. The command runs in its own transient unit (dynamic user, no home, same network restrictions as bot runs), without a
 shell, with the secrets passed as systemd credentials. systemd's variable expansion is off, so `$VAR` in an argument
 reaches the program literally. stdout and stderr are cut to 64 KB each and any secret value of 8
 or more characters in them is replaced with `[redacted]`. A command defined with `"stdin": true` also receives text piped to the bot's call (`bots secret-run <id> --flag v < file`, at most 64 KB, read only when stdin is not a terminal and not empty); it reaches the program as its standard input. For any other command a call with stdin is refused, and without stdin the program gets an empty one. The unit also gets `BOTS_BOT=<bot>` in its environment. Limits: 30 calls per bot per hour; one `secret-run` per bot at a time and 4 on the machine (otherwise the reply is `busy`, which does not count against the hourly limit).
+
+### Bots that build their own tools
+
+A bot can make the tools its job needs without the operator writing them. `bots tools` is the catalog (JSON, names only):
+`operator` (every valid `_commands.json` entry: id, description, enabled, selfEnable), `library` (published tools: id,
+description, `by`, secret names, allowHosts) and `mine`. The bot prefers an enabled operator command, then a `selfEnable`
+one, then a library tool, and writes its own only after that (see `templates/_common.md`; the live `<BOTS_HOME>/_common.md` must be updated by hand).
+
+- **Secret requests**: `bots secret-ask NAME --label "..." [--why "..."]` stores a pending request in `_server/secret-requests.json` (at most 10 per bot, label 80, why 300 characters, 30 asks/hour), pushes "secret needed: <label>" and answers `requested` (or `exists` if the secret is already in the bot's scope). `--list` shows the names of the bot's secrets and its pending requests. The chat shows one card per pending request with a password field; Save writes the value to the vault (`scope` = the bot) and the bot is not messaged. A request disappears once the secret exists. The bot never gets the value.
+- **Own commands**: `bots command set ID < manifest.json` (also `list`, `remove ID`), stored in `_server/botcommands/<bot>.json`, at most 20, an id of an operator command is refused. The manifest is an operator entry (argv with `{x}` and `args` rules, `timeoutSec`, `stdin`, `env`, `description`) with these differences: secrets only `bot:<name>`; `argv[0]` is `/usr/bin/{node,python3,bash,curl,jq}`, `/bin/sh`, or a path inside the bot's data dir or `<BOTS_DATA>/_tools`; optional `allowHosts` (at most 10) are private addresses or CIDRs (10/8, 172.16/12, 192.168/16, fc00::/7; at least /24 for IPv4, /120 for IPv6) and may not include loopback, link-local, the tailnet (100.64/10), any address of this machine or the subnet of a docker/tailscale interface (checked again on every run); `files` lists helper files for publishing. `bots secret-run ID` tries the operator's command first (it needs `commands` in `bot.json` or self-enable), then the bot's own. A bot command runs as `bot-<name>` with the bot run's sandbox (data dir writable, working directory there, hidden `/srv`, same IP denies) plus `IPAddressAllow=` per host, secrets as credentials, and the same limits and redaction. The profile page lists them under "Tools".
+- **Library**: `bots tool publish ID [--description "..."]` copies the files of one of the bot's own commands (each `argv` element inside its data dir, plus `files`; at most 50 regular files, 2 MB, UTF-8 text, no symlinks, read as the bot) to `<BOTS_DATA>/_tools/<ID>/` as root-owned files (dirs 755, files 644) with a rewritten `manifest.json` that keeps secrets as names. Only the publishing bot may republish an id. `<BOTS_DATA>/_tools` is bound read-only into every bot run, night job and bot command. `bots command use LIBID [--as ID]` creates the caller's own command from it (secret names become the caller's `bot:` secrets; the reply lists the missing ones, which the bot then asks for).
 
 ### Connectors (remote MCP servers)
 

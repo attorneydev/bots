@@ -10,6 +10,13 @@ const USAGE = `usage:
   bots schedule remove ID
   bots notify TEXT
   bots secret-run ID [--name VALUE ...] [< stdin text]
+  bots secret-ask NAME --label TEXT [--why TEXT]
+  bots secret-ask --list
+  bots tools
+  bots command set ID < manifest.json
+  bots command list | remove ID | enable ID | disable ID
+  bots command use LIBID [--as ID]
+  bots tool publish ID [--description TEXT]
   bots mcp ID   (stdio MCP bridge, started by Claude Code)
   bots night list
   bots night COMMAND...`;
@@ -30,6 +37,16 @@ function secretFlags(list) {
   for (let i = 0; i < list.length; i += 2) {
     const m = /^--([a-z][a-z0-9-]*)$/.exec(list[i]);
     if (!m || list[i + 1] === undefined) die(USAGE);
+    data[m[1]] = list[i + 1];
+  }
+  return data;
+}
+
+function namedFlags(list, names) {
+  const data = {};
+  for (let i = 0; i < list.length; i += 2) {
+    const m = /^--(\w+)$/.exec(list[i]);
+    if (!m || !names.includes(m[1]) || list[i + 1] === undefined) die(USAGE);
     data[m[1]] = list[i + 1];
   }
   return data;
@@ -73,12 +90,19 @@ else if (cmd === 'schedule' && rest[0] === 'update' && rest[1]) req = { cmd, arg
 else if (cmd === 'schedule' && rest[0] === 'remove' && rest[1] && rest.length === 2) req = { cmd, args: ['remove', rest[1]], data: {} };
 else if (cmd === 'notify' && rest.length >= 1) req = { cmd, args: [], data: { text: rest.join(' ') } };
 else if (cmd === 'secret-run' && rest[0]) req = { cmd, args: [rest[0]], data: secretFlags(rest.slice(1)) };
+else if (cmd === 'secret-ask' && rest[0] === '--list' && rest.length === 1) req = { cmd, args: ['--list'], data: {} };
+else if (cmd === 'secret-ask' && rest[0] && !rest[0].startsWith('-')) req = { cmd, args: [rest[0]], data: namedFlags(rest.slice(1), ['label', 'why']) };
+else if (cmd === 'tools' && rest.length === 0) req = { cmd, args: [], data: {} };
+else if (cmd === 'command' && (rest[0] === 'list' ? rest.length === 1 : ['set', 'remove', 'enable', 'disable'].includes(rest[0]) && rest[1] && rest.length === 2)) req = { cmd, args: rest, data: {} };
+else if (cmd === 'command' && rest[0] === 'use' && rest[1]) req = { cmd, args: ['use', rest[1]], data: namedFlags(rest.slice(2), ['as']) };
+else if (cmd === 'tool' && rest[0] === 'publish' && rest[1]) req = { cmd, args: ['publish', rest[1]], data: namedFlags(rest.slice(2), ['description']) };
 else if (cmd === 'night' && rest[0] === 'list' && rest.length === 1) req = { cmd, args: ['list'], data: {} };
 else if (cmd === 'night' && rest.length >= 1) req = { cmd, args: ['add'], data: { command: rest.join(' ') } };
 else die(USAGE);
 
 // a command defined with "stdin": true gets what is piped in (at most 64 KB)
-if (cmd === 'secret-run' && !process.stdin.isTTY) {
+const manifest = cmd === 'command' && rest[0] === 'set'; // its stdin is the manifest, sent as the request data
+if ((cmd === 'secret-run' || manifest) && !process.stdin.isTTY) {
   const chunks = [];
   let n = 0;
   // an inherited stdin that never delivers anything must not hang the call: no first byte within 2 s means no stdin
@@ -87,14 +111,16 @@ if (cmd === 'secret-run' && !process.stdin.isTTY) {
     for await (const ch of process.stdin) { clearTimeout(idle); n += ch.length; if (n > 65536) die('stdin is larger than 64 KB'); chunks.push(ch); }
   } catch { /* destroyed */ }
   clearTimeout(idle);
-  if (n) req.stdin = Buffer.concat(chunks).toString('utf8');
+  if (n && manifest) { try { req.data = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { die('the manifest on stdin is not valid JSON'); } }
+  else if (n) req.stdin = Buffer.concat(chunks).toString('utf8');
 }
+if (manifest && !Object.keys(req.data).length) die('usage: bots command set ID < manifest.json');
 
 const sock = process.env.BOTS_SOCK;
 if (!sock) die('BOTS_SOCK is not set');
 let buf = '';
 const c = net.connect(sock);
-c.setTimeout(cmd === 'secret-run' ? 130000 : 10000, () => { console.error('timeout'); process.exit(1); });
+c.setTimeout(cmd === 'secret-run' || cmd === 'tool' ? 130000 : 10000, () => { console.error('timeout'); process.exit(1); });
 c.on('error', e => { console.error(`cannot reach the platform: ${e.message}`); process.exit(1); });
 c.on('connect', () => c.write(JSON.stringify(req) + '\n'));
 c.on('data', d => { buf += d; });

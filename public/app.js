@@ -193,6 +193,21 @@ async function loadChat() {
   try { renderChat(d); } catch (e) { console.error(e); }
 }
 
+// The bot asked for a secret by name: the value goes straight to the vault, the bot never sees it.
+function secretCard(bot, r) {
+  const card = el('div', 'card'), head = el('div', 'row'), inp = el('input'), save = el('button', 'pri', 'Save'), err = el('div', 'err-text');
+  const body = el('div', 'body'); body.append(el('div', 'name', r.label), ...(r.why ? [el('div', 'sub', r.why)] : []));
+  head.append(icon('key', 20), body);
+  inp.type = 'password'; inp.autocomplete = 'off'; inp.setAttribute('aria-label', r.label);
+  save.onclick = async () => {
+    save.disabled = true; err.textContent = '';
+    try { await api('/secrets', { scope: bot, name: r.name, value: inp.value }); card.replaceChildren(el('div', 'sub', 'Saved: ' + r.label)); }
+    catch (e) { err.textContent = e.message; save.disabled = false; }
+  };
+  card.append(head, inp, save, err);
+  return card;
+}
+
 function renderChat(d) {
   markSeen(d.bot);
   $('ctitle').textContent = d.bot.displayName || d.bot.name; $('ctitle').dataset.name = d.bot.name; paintAvatar($('cav'), d.bot.displayName || d.bot.name);
@@ -200,7 +215,7 @@ function renderChat(d) {
   $('cstat').className = 'stat ' + (busy ? 'run' : 'mut');
   $('cstat').replaceChildren(...(busy ? [el('i', 'dot pulse'), 'running']
     : [d.bot.status === 'paused' ? 'paused' : 'idle' + (d.bot.nextRun ? ' · next: ' + when(d.bot.nextRun) : '')]));
-  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status])]);
+  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status]), (d.secretRequests ?? []).map(r => r.name)]);
   if (sig === lastSig) return;
   lastSig = sig;
   const box = $('msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -234,6 +249,7 @@ function renderChat(d) {
     box.append(b);
   }
   if (!runs.length) box.append(el('div', 'empty', 'No messages yet'));
+  for (const r of d.secretRequests ?? []) box.append(secretCard(d.bot.name, r));
   if (active) stream(active, live); else closeStream();
   $('stop').hidden = !active; $('stop').onclick = active ? () => api(`/runs/${enc(active.bot)}/${enc(active.id)}/stop`, {}).catch(e => alert(e.message)) : null;
   if (atEnd || forceEnd) box.scrollTop = box.scrollHeight;

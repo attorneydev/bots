@@ -40,7 +40,7 @@ const props = [
   `WorkingDirectory=${D}/news`, 'RuntimeMaxSec=1800', 'StandardInput=file:/d/p', 'StandardOutput=file:/d/s', 'StandardError=file:/d/e',
   'LoadCredential=claude-token:/srv/apps/bots-secrets/_shared/claude-token', 'UMask=0077', 'NoNewPrivileges=yes', 'PrivateTmp=yes',
   'ProtectSystem=strict', 'ProtectHome=yes',
-  'TemporaryFileSystem=/srv:ro', `BindPaths=${D}/news`, 'BindReadOnlyPaths=/srv/apps/bots-data/_ctl/news', `ReadWritePaths=${D}/news`,
+  'TemporaryFileSystem=/srv:ro', `BindPaths=${D}/news`, 'BindReadOnlyPaths=/srv/apps/bots-data/_ctl/news', 'BindReadOnlyPaths=-/srv/apps/bots-data/_tools', `ReadWritePaths=${D}/news`,
   'ProtectProc=invisible',
   'IPAddressDeny=127.0.0.0/8', 'IPAddressDeny=::/0', 'IPAddressDeny=link-local', 'IPAddressDeny=multicast', 'IPAddressDeny=10.0.0.0/8',
   'IPAddressDeny=172.16.0.0/12', 'IPAddressDeny=192.168.0.0/16', 'IPAddressDeny=100.64.0.0/10', 'IPAddressAllow=127.0.0.53/32',
@@ -88,7 +88,7 @@ test('hiddenRoot', () => {
 test('sandboxProps pins the isolation props and their order', () => {
   assert.deepEqual(sandboxProps({ bot, cfg }), [
     'UMask=0077', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'ProtectSystem=strict', 'ProtectHome=yes',
-    'TemporaryFileSystem=/srv:ro', `BindPaths=${D}/news`, `BindReadOnlyPaths=${D}/_ctl/news`, `ReadWritePaths=${D}/news`,
+    'TemporaryFileSystem=/srv:ro', `BindPaths=${D}/news`, `BindReadOnlyPaths=${D}/_ctl/news`, `BindReadOnlyPaths=-${D}/_tools`, `ReadWritePaths=${D}/news`,
     'ProtectProc=invisible', ...IP_PROPS,
   ]);
 });
