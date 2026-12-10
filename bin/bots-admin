@@ -8,17 +8,23 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../lib/config.js';
 import * as A from '../lib/admin.js';
+import * as P from '../lib/projectadmin.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tpl = path.join(root, 'templates');
 const args = process.argv.slice(2);
 const flag = (n) => { const i = args.indexOf(n); return i < 0 ? null : args.splice(i, 2)[1] ?? null; };
 const has = (n) => { const i = args.indexOf(n); if (i < 0) return false; args.splice(i, 1); return true; };
+const flagAll = (n) => { const v = []; for (let i = args.indexOf(n); i >= 0; i = args.indexOf(n)) v.push(args.splice(i, 2)[1]); return v; };
 const dry = has('--dry-run');
+const update = has('--update');
+const pname = flag('--name');
+const ppaths = flagAll('--path');
+const picon = flag('--icon');
 const yes = has('--yes');
 const description = flag('--description');
 const preset = flag('--preset');
-const [cmd, name] = args;
+const [cmd, name, arg3] = args;
 
 if (process.getuid() === 0) { console.error('bots-admin must not run as root; it calls sudo itself'); process.exit(1); }
 const cfg = loadConfig(process.env);
@@ -120,6 +126,36 @@ try {
       hup();
       break;
     }
+    case 'project': {
+      const pid = arg3;
+      if (name === 'add') {
+        if (!pid) die('usage: project add <id> --name "My App" [--path /abs/dir]... [--icon file.png] [--update]');
+        if (dry) { console.log(`+ (local) would write project ${pid} to ${cfg.home}/_projects.json`); break; }
+        const e = P.projectAdd(cfg, pid, { name: pname, paths: ppaths, icon: picon, update });
+        console.log(`project ${pid}: ${JSON.stringify(e)}`);
+        hup();
+      } else if (name === 'list') {
+        const { projects, error } = P.projectList(cfg);
+        for (const p of projects) console.log(`${p.id}\t${p.name}\tpaths=${p.paths.length}\tbots=${p.bots.join(',') || '-'}`);
+        if (error) console.error(error);
+      } else if (name === 'remove') {
+        if (!pid) die('usage: project remove <id>');
+        if (dry) { console.log(`+ (local) would remove project ${pid}`); break; }
+        const r = P.projectRemove(cfg, pid);
+        console.log(`removed project ${pid}`);
+        if (r.bots.length) console.log(`bots still referencing it (they now count as no project): ${r.bots.join(', ')}`);
+        console.log(`the read-only mirror was not deleted: ${r.mirror}`);
+        hup();
+      } else if (name === 'assign') {
+        const id = args[3];
+        if (!pid || !id) die('usage: project assign <bot> <project-id|none>');
+        if (dry) { console.log(`+ (local) would set project of ${pid} to ${id}`); break; }
+        P.projectAssign(cfg, pid, id);
+        console.log(`${pid}: project = ${id}`);
+        hup();
+      } else die('usage: project add|list|remove|assign ...');
+      break;
+    }
     case 'list': {
       if (dry) break;
       for (const d of fs.readdirSync(cfg.home, { withFileTypes: true })) if (d.isDirectory() && !d.name.startsWith('_')) console.log(d.name);
@@ -128,7 +164,7 @@ try {
       break;
     }
     default:
-      die('usage: bots-admin init|install|claude-update|create|trash|restore|purge|list [--dry-run]');
+      die('usage: bots-admin init|install|claude-update|create|trash|restore|purge|list|project [--dry-run]');
   }
 } catch (e) {
   die(`error: ${e.message}`);
