@@ -43,9 +43,9 @@ hooks.renamed.push(() => loadList());
 let seen = JSON.parse(localStorage.getItem('bots.seen') || 'null');
 function markSeen(name) {
   if (!seen || document.hidden) return;
-  const was = state?.bots.find(b => b.name === name);
+  const b = state?.bots.find(x => x.name === name), was = b && unread(b);
   seen[name] = Date.now(); localStorage.setItem('bots.seen', JSON.stringify(seen));
-  if (was && unread(was)) renderList(); // clear its dot now, not at the next poll
+  if (was) renderList(); // clear its dot now, not at the next poll
 }
 const unread = b => !!seen && ['done', 'error'].includes(b.lastRun?.status) && Date.parse(b.lastRun.endedAt || b.lastRun.createdAt) > (seen[b.name] ?? 0);
 async function loadList() {
