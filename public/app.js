@@ -271,6 +271,7 @@ function openChat(name) {
 }
 nav.openChat = openChat;
 nav.projects = () => state?.projects || [];
+nav.botExists = name => (state?.bots || []).some(b => b.name === name);
 $('back').onclick = () => { cur = null; closeStream(); clearInterval(chatTimer); $('chat').classList.remove('open'); loadList(); };
 
 // ---- attachments: uploaded at once into the bot's read-only upload dir; the message names their paths

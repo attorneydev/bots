@@ -103,15 +103,17 @@ function buildCard(d) {
     if (Array.isArray(m.schedule)) req.schedule = m.schedule;
     try {
       const r = await api('/bots', req), id = r.name || req.name;
-      go.textContent = 'Approved'; htxt.textContent = 'Approved'; head.replaceChild(icon('check', 16), head.firstChild);
-      body.hidden = true; open.hidden = false; open.onclick = () => nav.openChat(id);
+      approved(id);
       nav.openChat(id);
     } catch (e) { err.textContent = e.message; go.disabled = false; }
   };
-  const body_ = body; // `body` is shadowed inside go.onclick
+  function approved(id) {
+    go.textContent = 'Approved'; htxt.textContent = 'Approved'; head.replaceChild(icon('check', 16), head.firstChild);
+    body.hidden = true; open.hidden = false; open.onclick = () => nav.openChat(id);
+  }
   card.append(head, body);
   paint();
-  return { card, go };
+  return { card, go, approved, name: () => String(m.name ?? '').trim() };
 }
 
 hooks.botMessage.push((run, b) => {
@@ -129,6 +131,8 @@ hooks.botMessage.push((run, b) => {
   // only the newest proposal stays usable; an older card would create an outdated bot
   const newest = [...cards.values()].reduce((a, c) => (c.at > a.at ? c : a));
   for (const c of cards.values()) {
+    // an older proposal whose bot exists was approved earlier; the newest one stays usable (a taken name fails with the server's message)
+    if (c !== newest && c.go.textContent !== 'Approved' && nav.botExists(c.name())) c.approved(c.name());
     if (c.go.textContent === 'Approved') continue;
     const old = c !== newest;
     c.go.disabled = old;

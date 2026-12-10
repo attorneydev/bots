@@ -98,7 +98,7 @@ $('more').onclick = () => {
 // Each fn(run, el) is called for every finished bot message rendered in a chat.
 export const hooks = { botMessage: [], renamed: [] };
 // app.js fills this in: nav.openChat(name) opens a bot's chat.
-export const nav = { openChat: () => {}, projects: () => [] }; // projects(): [{id, name}] from the last /state
+export const nav = { openChat: () => {}, projects: () => [], botExists: () => false }; // projects(): [{id, name}] from the last /state
 
 // Wide screens show sheets as a panel over a dimmed backdrop (app.css): a tap on the backdrop or Escape closes the top one.
 const panels = () => matchMedia('(min-width:760px)').matches;
