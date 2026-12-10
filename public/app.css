@@ -298,3 +298,9 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 /* live bubble: what the bot is doing right now */
 .bubble .doing { font-size:13px; color:var(--mut); font-style:italic; margin-top:6px; }
 .bubble .doing:first-child { margin-top:0; }
+
+/* steps unfolded under a reply's chip */
+.steps { margin:6px 0 4px; padding:8px 12px; border-left:2px solid var(--line); display:flex; flex-direction:column; gap:4px; }
+.steps .step { font-size:13px; color:var(--mut); }
+.steps .step.err { color:var(--dng-fg); }
+.toolchip[aria-expanded="true"] svg:last-child { transform:rotate(90deg); }

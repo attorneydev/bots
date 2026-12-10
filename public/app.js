@@ -143,21 +143,35 @@ function stream(run, box) {
 }
 
 // ---- chat
-// One compact chip per finished run: opens the run detail sheet (tool events live there).
+// One compact chip per finished run; tapping it unfolds the steps in place (what the bot did, one line each).
 function toolChip(run) {
   const secs = run.startedAt && run.endedAt ? Math.max(0, Math.round((Date.parse(run.endedAt) - Date.parse(run.startedAt)) / 1000)) : null;
   const dur = secs == null ? '' : secs >= 60 ? ` · ${Math.floor(secs / 60)} min ${secs % 60} s` : ` · ${secs} s`;
   const txt = (run.numTurns != null ? run.numTurns + ' steps' : 'Details') + dur;
-  const b = el('button', 'toolchip'); b.setAttribute('aria-label', 'Show run details: ' + txt);
+  const wrap = el('div', 'stepswrap'), b = el('button', 'toolchip'), list = el('div', 'steps');
+  b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-label', 'Show steps: ' + txt);
   b.append(icon('tool', 14), txt, icon('chev', 12));
-  b.onclick = () => openRun(run);
-  return b;
+  list.hidden = true;
+  let loaded = false;
+  b.onclick = async () => {
+    const open = list.hidden; list.hidden = !open; b.setAttribute('aria-expanded', String(open));
+    if (!open || loaded) return;
+    loaded = true; list.replaceChildren(el('div', 'step', 'Loading…'));
+    try {
+      const { events } = await api(`/runs/${enc(run.bot)}/${enc(run.id)}`);
+      const rows = events.flatMap(e => e.type === 'tool' ? [el('div', 'step', e.summary || e.name)]
+        : (e.type === 'tool_result' && e.isError) || (e.type === 'result' && e.isError) ? [el('div', 'step err', (e.text || e.subtype || 'error').replace(/\s+/g, ' ').slice(0, 160))] : []);
+      list.replaceChildren(...(rows.length ? rows : [el('div', 'step', 'No tool steps; the bot only answered.')]));
+    } catch (e) { loaded = false; list.replaceChildren(el('div', 'step err', e.message)); }
+  };
+  wrap.append(b, list);
+  return wrap;
 }
 
 // Small muted line under a bot bubble: time, status, reply button.
 function under(run) {
   const m = el('div', 'under');
-  m.append(el('span', null, clock(run.endedAt || run.createdAt) + ' · ' + (STATUS[run.status] || run.status)));
+  m.append(el('span', null, clock(run.endedAt || run.createdAt) + (run.status === 'done' ? '' : ' · ' + (STATUS[run.status] || run.status))));
   const r = el('button', 'mini', 'Reply'); r.onclick = () => { replyTo = run.id; showChip(); $('text').focus(); };
   m.append(r);
   return m;
@@ -296,17 +310,6 @@ $('send').onclick = async () => {
 };
 
 // ---- run detail
-async function openRun(run) {
-  $('rtitle').textContent = when(run.createdAt);
-  $('rprompt').textContent = ''; $('revents').replaceChildren();
-  $('run').classList.add('open'); $('run').scrollTop = 0;
-  try {
-    const d = await api(`/runs/${enc(run.bot)}/${enc(run.id)}`);
-    $('rprompt').textContent = run.prompt;
-    for (const e of d.events) addEvent($('revents'), e);
-  } catch (e) { $('revents').append(el('div', 'banner', e.message)); }
-}
-$('rback').onclick = () => $('run').classList.remove('open');
 
 // #bot=<name> opens that bot's chat (links from push notifications)
 function openFromHash() {
