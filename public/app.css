@@ -289,3 +289,8 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .psets { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin:10px 0; }
 .psets .f { display:flex; flex-direction:column; gap:5px; min-width:0; }
 .psets label { font-size:12px; color:var(--mut); }
+
+/* unread reply: ringed avatar, bold name, dot before the time */
+.brow.unread .av { border:2px solid var(--fg); }
+.brow.unread .name { font-weight:700; }
+.brow.unread .when::before { content:''; display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--fg); margin-right:6px; vertical-align:1px; }

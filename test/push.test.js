@@ -67,7 +67,7 @@ test('at most 20 subscriptions', async () => {
   await s.call('POST', ['push', 'subscribe'], mkSub('https://fcm.googleapis.com/3')); // replacing is fine
 });
 
-test('notify and finish cases push once per subscription; done chat does not', async () => {
+test('notify and every finished reply push once per subscription; interrupted does not', async () => {
   const s = setup();
   await s.call('POST', ['push', 'subscribe'], mkSub('https://fcm.googleapis.com/a'));
   await s.call('POST', ['push', 'subscribe'], mkSub('https://fcm.googleapis.com/b'));
@@ -80,9 +80,10 @@ test('notify and finish cases push once per subscription; done chat does not', a
   s.fire('finish', { bot: 'x', status: 'done', trigger: 'schedule', resultText: 'ok' }); await s.f.flush();
   s.fire('finish', { bot: 'x', status: 'done', trigger: 'webhook', resultText: 'ok' }); await s.f.flush();
   assert.equal(n(), 8);
-  s.fire('finish', { bot: 'x', status: 'done', trigger: 'chat', resultText: 'ok' });
+  s.fire('finish', { bot: 'x', status: 'done', trigger: 'chat', resultText: 'ok' }); await s.f.flush();
+  assert.equal(n(), 10);
   s.fire('finish', { bot: 'x', status: 'interrupted', trigger: 'schedule' }); await s.f.flush();
-  assert.equal(n(), 8);
+  assert.equal(n(), 10);
 });
 
 test('410 drops the subscription; failure retries and is dropped after 24 h; pushOk', async () => {
@@ -229,21 +230,6 @@ test('corrupt vapid.json: fixed log text without parse detail, and pushOk is fal
   try { s.f.start(); } finally { m.mock.restore(); }
   assert.deepEqual(logged, ['push: init failed: push: vapid.json is unreadable']);
   assert.equal(s.f.health().pushOk, false);
-});
-
-test('a scheduled run resumed after a hold still gets its result push; a chat run does not', async () => {
-  const runs = {
-    a: { bot: 'x', trigger: 'schedule', id: 'a' },
-    b: { bot: 'x', trigger: 'resume', id: 'b', parentId: 'a' },
-    c: { bot: 'x', trigger: 'chat', id: 'c' },
-    d: { bot: 'x', trigger: 'resume', id: 'd', parentId: 'c' },
-  };
-  const s = setup({ runs });
-  await s.call('POST', ['push', 'subscribe'], mkSub());
-  s.fire('finish', { ...runs.d, status: 'done', resultText: 'chat' }); await s.f.flush();
-  assert.equal(s.calls.length, 0);
-  s.fire('finish', { ...runs.b, status: 'done', resultText: 'sched' }); await s.f.flush();
-  assert.equal(s.calls.length, 1);
 });
 
 test('close during a flush still persists the entries already delivered', async () => {

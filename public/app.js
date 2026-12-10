@@ -39,8 +39,18 @@ function statusLine(b) {
 }
 
 hooks.renamed.push(() => loadList());
+// Unread: a bot's last finished reply is newer than when this device last had its chat open.
+let seen = JSON.parse(localStorage.getItem('bots.seen') || 'null');
+function markSeen(name) {
+  if (!seen || document.hidden) return;
+  const was = state?.bots.find(b => b.name === name);
+  seen[name] = Date.now(); localStorage.setItem('bots.seen', JSON.stringify(seen));
+  if (was && unread(was)) renderList(); // clear its dot now, not at the next poll
+}
+const unread = b => !!seen && ['done', 'error'].includes(b.lastRun?.status) && Date.parse(b.lastRun.endedAt || b.lastRun.createdAt) > (seen[b.name] ?? 0);
 async function loadList() {
   try { state = await api('/state'); } catch (e) { $('list').replaceChildren(el('div', 'banner', 'Error: ' + e.message)); return; }
+  if (!seen) { seen = Object.fromEntries(state.bots.map(b => [b.name, Date.now()])); localStorage.setItem('bots.seen', JSON.stringify(seen)); } // first visit: nothing is new
   try { renderList(); } catch (e) { console.error(e); }
 }
 
@@ -50,6 +60,8 @@ function renderList() {
   for (const e of state.errors || []) list.append(el('div', 'banner', e.name + ': ' + e.error));
   for (const n of state.notices || []) list.append(el('div', 'banner warn', n));
   if (!state.bots.length) list.append(el('div', 'empty', 'No bots yet'));
+  const n = state.bots.filter(unread).length; // home-screen icon badge where supported
+  try { n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); } catch { /* unsupported */ }
   const known = new Map((state.projects || []).map(p => [p.id, { p, bots: [] }])), other = [];
   for (const b of state.bots) (known.get(b.project)?.bots ?? other).push(b);
   const groups = [...known.values()].filter(g => g.bots.length);
@@ -69,11 +81,12 @@ function renderList() {
   }
 }
 function listRow(list, b) {
-  const row = el('a', 'brow' + (b.name === cur ? ' sel' : '')), body = el('div', 'body'), top = el('div', 'l1');
+  const row = el('a', 'brow' + (b.name === cur ? ' sel' : '') + (unread(b) ? ' unread' : '')), body = el('div', 'body'), top = el('div', 'l1');
   row.href = '#bot=' + enc(b.name); row.onclick = ev => { ev.preventDefault(); openChat(b.name); };
   top.append(el('span', 'name', b.displayName || b.name), el('span', 'when', short(b.lastRun?.createdAt)));
   body.append(top, el('div', 'sub', b.description || ''));
   const st = statusLine(b); if (st) body.append(st);
+  if (unread(b)) row.setAttribute('aria-label', (b.displayName || b.name) + ', new reply');
   row.append(avatar(b.displayName || b.name), body); list.append(row);
 }
 $('unpause').onclick = async () => { try { await api('/unpause', {}); } catch (e) { alert(e.message); } loadList(); };
@@ -155,6 +168,7 @@ async function loadChat() {
 }
 
 function renderChat(d) {
+  markSeen(d.bot.name);
   $('ctitle').textContent = d.bot.displayName || d.bot.name; $('ctitle').dataset.name = d.bot.name; paintAvatar($('cav'), d.bot.displayName || d.bot.name);
   const busy = d.bot.status === 'running' || d.bot.status === 'queued';
   $('cstat').className = 'stat ' + (busy ? 'run' : 'mut');
