@@ -228,8 +228,23 @@ function showFiles() {
 }
 const b64 = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(r.error); r.readAsDataURL(file); });
 $('attach').onclick = () => $('fileinput').click();
-$('fileinput').onchange = async () => {
-  const bot = cur, picked = [...$('fileinput').files]; $('fileinput').value = ''; $('cerr').textContent = '';
+$('fileinput').onchange = () => { const picked = [...$('fileinput').files]; $('fileinput').value = ''; addFiles(picked); };
+// Pasted files become attachments; so does a long paste (iOS pastes a copied CSV as its text), like a file would.
+const LONG_PASTE = 2000;
+$('text').addEventListener('paste', e => {
+  if ($('attach').hidden) return; // builder takes no files
+  const dt = e.clipboardData, picked = [...(dt?.files ?? [])];
+  const text = picked.length ? '' : dt?.getData('text/plain') ?? '';
+  if (!picked.length && text.length < LONG_PASTE) return;
+  e.preventDefault();
+  if (!picked.length) {
+    const lines = text.split('\n', 3), sep = [',', ';', '\t'].find(s => lines.length > 1 && lines[0].split(s).length > 2 && lines[0].split(s).length === lines[1].split(s).length);
+    picked.push(new File([text], `pasted-${new Date().toTimeString().slice(0, 8).replaceAll(':', '')}.${sep ? 'csv' : 'txt'}`, { type: 'text/plain' }));
+  }
+  addFiles(picked);
+});
+async function addFiles(picked) {
+  const bot = cur; $('cerr').textContent = '';
   for (const file of picked) {
     if (file.size > MAX_FILE) { $('cerr').textContent = `${file.name} is larger than 10 MB`; continue; }
     const f = { name: file.name }; files.push(f); showFiles();
