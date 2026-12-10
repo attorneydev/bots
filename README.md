@@ -125,4 +125,4 @@ end-to-end test against real Claude. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The bundled fonts in `public/fonts/` (Inter, Space Grotesk) are under the SIL Open Font License 1.1; their license texts are next to them.
