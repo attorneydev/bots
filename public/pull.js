@@ -23,3 +23,8 @@ addEventListener('touchend', () => {
   reset();
 }, { passive: true });
 addEventListener('touchcancel', reset, { passive: true });
+
+// the list is hidden behind an open sheet on phones (app.css); come back to the same place in it
+let listY = 0;
+addEventListener('scroll', () => { if (!document.querySelector('.sheet.open')) listY = scrollY; }, { passive: true });
+new ResizeObserver(([e]) => { if (e.contentRect.height && listY && scrollY !== listY) scrollTo(0, listY); }).observe(document.getElementById('list'));
