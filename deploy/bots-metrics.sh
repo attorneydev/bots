@@ -14,16 +14,16 @@ up=0; [[ $code == 200 ]] && up=1
 auth=1; running=0; push=1
 if jq -e 'type == "object"' >/dev/null 2>&1 <<<"$json"; then
   [[ "$(jq -r '.authOk' <<<"$json")" == false ]] && auth=0
-  # pushOk yoksa (özellik yok/eski sürüm) 1 say
+  # no pushOk (feature missing / old version): count as 1
   [[ "$(jq -r '.pushOk' <<<"$json")" == false ]] && push=0
   running="$(jq -r '(.running // 0) | tostring' <<<"$json")"
 fi
 [[ $running =~ ^[0-9]+$ ]] || running=0
-# en yeni yedeğin mtime'ı; yoksa 0
+# mtime of the newest backup; 0 if none
 last=0
 newest="$(ls -1t "$BK"/daily/*.tar.gz 2>/dev/null | head -1 || true)"
 [[ -n $newest ]] && last="$(stat -c %Y "$newest")"
-# offsite/verify başarı işaretleri (offsite.sh / verify-backup.sh yazar); yoksa 0
+# offsite/verify success markers (written by offsite.sh / verify-backup.sh); 0 if none
 off=0; [[ -f $BK/offsite.ok ]] && off="$(stat -c %Y "$BK/offsite.ok")"
 ver=0; [[ -f $BK/verify.ok ]] && ver="$(stat -c %Y "$BK/verify.ok")"
 overf=0; [[ -f $BK/offsite-verify.ok ]] && overf="$(stat -c %Y "$BK/offsite-verify.ok")"

@@ -63,7 +63,7 @@ function renderList() {
   const known = new Map((state.projects || []).map(p => [p.id, { p, bots: [] }])), other = [];
   for (const b of state.bots) (known.get(b.project)?.bots ?? other).push(b);
   const groups = [...known.values()].filter(g => g.bots.length);
-  if (other.length) groups.push({ p: known.size ? { id: '', name: 'Diğer' } : null, bots: other }); // no header without projects
+  if (other.length) groups.push({ p: known.size ? { id: '', name: 'Other' } : null, bots: other }); // no header without projects
   const folded = new Set(JSON.parse(localStorage.getItem('bots.folded') || '[]'));
   for (const { p, bots } of groups) {
     if (p) {

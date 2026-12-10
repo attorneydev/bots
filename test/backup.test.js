@@ -57,7 +57,7 @@ test('verify passes on a fresh backup, notes bot drift as info, fails on a broke
   fs.writeFileSync(path.join(f.home, 'beta/bot.json'), '{"description":"b"}');
   const r2 = spawnSync('bash', ['deploy/verify-backup.sh'], { env: f.env, encoding: 'utf8' });
   assert.equal(r2.status, 0, r2.stdout + r2.stderr);
-  assert.match(r2.stdout, /info: bot listesi farklı/);
+  assert.match(r2.stdout, /info: bot list differs/);
   assert.ok(fs.existsSync(path.join(f.out, 'verify.ok')));
   // a manual run with an archive argument writes no marker
   fs.rmSync(path.join(f.out, 'verify.ok'));
@@ -69,7 +69,7 @@ test('verify passes on a fresh backup, notes bot drift as info, fails on a broke
   execFileSync('bash', ['deploy/backup.sh'], { env: f.env });
   const r3 = spawnSync('bash', ['deploy/verify-backup.sh'], { env: f.env, encoding: 'utf8' });
   assert.equal(r3.status, 1);
-  assert.match(r3.stdout, /hatalı bot/);
+  assert.match(r3.stdout, /broken bot/);
 });
 
 test('a bot named like the secrets dir backs up; the real secrets path in an archive is rejected', (t) => {
@@ -87,7 +87,7 @@ test('a bot named like the secrets dir backs up; the real secrets path in an arc
   execFileSync('tar', ['-czf', bad, '-C', stage, rel]);
   const r = spawnSync('bash', ['deploy/verify-backup.sh', bad], { env, encoding: 'utf8' });
   assert.equal(r.status, 1);
-  assert.match(r.stdout, /yasaklı yol/);
+  assert.match(r.stdout, /forbidden path/);
 });
 
 test('verify rejects a hand-built archive with a claude dir', (t) => {
@@ -99,7 +99,7 @@ test('verify rejects a hand-built archive with a claude dir', (t) => {
   execFileSync('tar', ['-czf', arc, '-C', stage, rel]);
   const r = spawnSync('bash', ['deploy/verify-backup.sh', arc], { env: f.env, encoding: 'utf8' });
   assert.equal(r.status, 1);
-  assert.match(r.stdout, /yasaklı yol/);
+  assert.match(r.stdout, /forbidden path/);
 });
 
 test('offsite round trip through a local bare repo', (t) => {
@@ -144,12 +144,12 @@ test('verify rejects a forbidden entry at the head of a large listing', (t) => {
   execFileSync('tar', ['-czf', arc, '-C', stage, rel]);
   const r = spawnSync('bash', ['deploy/verify-backup.sh', arc], { env: f.env, encoding: 'utf8' });
   assert.equal(r.status, 1);
-  assert.match(r.stdout, /yasaklı yol/);
+  assert.match(r.stdout, /forbidden path/);
 });
 
 test('verify: no archives exits non-zero with message', (t) => {
   const f = fixture(t);
   const r = spawnSync('bash', ['deploy/verify-backup.sh'], { env: f.env, encoding: 'utf8' });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /yedek bulunamadı/);
+  assert.match(r.stderr, /no backup found/);
 });

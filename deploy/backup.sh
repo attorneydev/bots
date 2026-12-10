@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# bots günlük yedek (bots-backup.timer, root): bot tanımları, her botun çalışma klasörü (memory, dosyaları, kendi tool'ları),
-# sohbet geçmişi ve sunucu durumu, ortak tool kütüphanesi. Secret/claude/chrome/push anahtarı ve yeniden kurulabilen şeyler (node_modules, venv, kod kopyası) YOK.
+# bots daily backup (bots-backup.timer, root): bot definitions, each bot's working dir (memory, files, own tools),
+# chat history and server state, the shared tool library. NO secrets, claude/chrome dirs, push keys or reinstallable things (node_modules, venv, code copies).
 set -euo pipefail
 umask 077
 shopt -s nullglob
 HOME_DIR="${BOTS_HOME:-/srv/apps/bots-home}"
 DATA="${BOTS_DATA:-/srv/apps/bots-data}"
 DEST="${BOTS_BACKUP_DIR:-/srv/backup/bots}"
-RE='^[a-z][a-z0-9-]{0,22}[a-z0-9]$'   # lib/config.js NAME_RE ile aynı
+RE='^[a-z][a-z0-9-]{0,22}[a-z0-9]$'   # same as NAME_RE in lib/config.js
 SECRETS="${BOTS_SECRETS:-/srv/apps/bots-secrets}"
 # a bot's dot dirs (tool logins: gh, gcloud, anthropic...) may hold tokens
 BAD="^${SECRETS#/}(/|\$)|^${DATA#/}/[^/]+/(claude|chrome)/|^${DATA#/}/_server/push/|^${DATA#/}/[^/]+/\.[^/]+/"
@@ -31,11 +31,11 @@ excl=(--no-wildcards-match-slash
 out="$DEST/daily/$(date -u +%F).tar.gz"
 tmp="$out.tmp.$$"
 trap 'rm -f "$tmp"' EXIT
-# tar çıkış 1 = "dosya okunurken değişti": yedek yine geçerli, içerik kapısı aşağıda
+# tar exit 1 = "file changed as we read it": the backup is still valid, the content gate is below
 tar -czf "$tmp" "${excl[@]}" -C / "${paths[@]}" || [[ $? -eq 1 ]]
 list="$(tar -tzf "$tmp")"
 if ! grep -qxF "${HOME_DIR#/}/_common.md" <<<"$list" || grep -Eq "$BAD" <<<"$list"; then
-  echo "backup doğrulaması başarısız: $tmp" >&2; exit 1
+  echo "backup verification failed: $tmp" >&2; exit 1
 fi
 mv "$tmp" "$out"
 chown --reference="$DEST" "$out"
