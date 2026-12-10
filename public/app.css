@@ -332,3 +332,5 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 
 /* phones: an open sheet hides the home list, so iOS has no scrolled page to blur and dim under the status bar */
 @media (max-width:759px) { body:has(> .sheet.open) > :is(.top, #pausedbar, #list, .fab) { display:none; } }
+/* phones: the chat fills exactly the visible area (app.js tracks visualViewport), so the composer sits on the keyboard and drops back when it closes */
+@media (max-width:759px) { #chat { top:var(--vvt, 0px); bottom:auto; height:var(--vvh, 100%); } }
