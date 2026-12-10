@@ -78,11 +78,17 @@ function renderList() {
     for (const b of bots) listRow(list, b);
   }
 }
+// Subtitle: the start of the bot's last reply (plain text), else its description.
+const preview = b => {
+  const t = b.lastRun?.resultText || b.lastRun?.error || '';
+  const plain = t.replace(/```[\s\S]*?```/g, ' ').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*`#>|]+/g, '').replace(/\s+/g, ' ').trim();
+  return plain.slice(0, 160) || b.description || '';
+};
 function listRow(list, b) {
   const row = el('a', 'brow' + (b.name === cur ? ' sel' : '') + (unread(b) ? ' unread' : '')), body = el('div', 'body'), top = el('div', 'l1');
   row.href = '#bot=' + enc(b.name); row.onclick = ev => { ev.preventDefault(); openChat(b.name); };
   top.append(el('span', 'name', b.displayName || b.name), el('span', 'when', short(b.lastRun?.createdAt)));
-  body.append(top, el('div', 'sub', b.description || ''));
+  body.append(top, el('div', 'sub', preview(b)));
   const st = statusLine(b); if (st) body.append(st);
   if (unread(b)) row.setAttribute('aria-label', (b.displayName || b.name) + ', new reply');
   row.append(avatar(b.displayName || b.name), body); list.append(row);
