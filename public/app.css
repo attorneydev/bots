@@ -166,7 +166,7 @@ button.menu-item svg { color:var(--faint); }
 .bubble.bot pre, .txt pre { margin:0 0 8px; white-space:pre; overflow-x:auto; background:var(--field); border-color:var(--line2); max-width:100%; }
 .bubble.bot pre code, .txt pre code { background:none; padding:0; }
 .bubble.bot table, .txt table { display:block; max-width:100%; overflow-x:auto; border-collapse:collapse; font-size:14px; margin:0 0 8px; }
-.bubble.bot th, .bubble.bot td, .txt th, .txt td { border:1px solid var(--line); padding:4px 8px; text-align:left; }
+.bubble.bot th, .bubble.bot td, .txt th, .txt td { border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; overflow-wrap:normal; word-break:normal; min-width:6em; max-width:16em; }
 .bubble.bot a, .txt a { color:var(--acc-t); }
 .composer { padding:6px 12px 14px; background:var(--bg); display:flex; flex-direction:column; gap:4px; }
 .opts { display:flex; align-items:center; gap:8px; }
