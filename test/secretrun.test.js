@@ -201,3 +201,14 @@ test('stdin: refused without "stdin": true, passed as the unit input with it, ca
   assert.deepEqual(await t.run(['inp'], d, 'mybot', 5), { ok: false, error: 'stdin must be a string of at most 64 KB' });
   assert.equal(t.calls.length, 3);
 });
+
+test('env: fixed literals become --setenv, invalid ones disable the entry', async () => {
+  const bad = { b1: { lower: 'x' }, b2: { BOTS_BOT: 'x' }, b3: { A_TOK: 'x' }, b4: { X: 'a'.repeat(201) }, b5: { X: 'a\nb' }, b6: { X: 5 }, b7: [] };
+  const t = setup({ e: { ...good, env: { GMAIL_USER: 'me@example.com' } }, ...Object.fromEntries(Object.entries(bad).map(([k, env]) => [k, { ...good, env }])) }, { commands: ['e', ...Object.keys(bad)] });
+  assert.equal((await t.run(['e'], { period: 'day' })).ok, true);
+  const a = t.calls[0][1];
+  const i = a.indexOf('BOTS_BOT=mybot');
+  assert.deepEqual(a.slice(i - 1, i + 3), ['--setenv', 'BOTS_BOT=mybot', '--setenv', 'GMAIL_USER=me@example.com']);
+  for (const id of Object.keys(bad)) assert.equal((await t.run([id], { period: 'day' })).ok, false, id);
+  assert.equal(t.calls.length, 1);
+});

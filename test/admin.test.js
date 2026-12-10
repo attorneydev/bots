@@ -35,6 +35,7 @@ test('installSteps argv', () => {
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/tools/asc.mjs', '/o/rel-20261205/tools/asc.mjs'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/tools/mixpanel.mjs', '/o/rel-20261205/tools/mixpanel.mjs'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/tools/gh-issue.mjs', '/o/rel-20261205/tools/gh-issue.mjs'],
+    ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/tools/gmail.mjs', '/o/rel-20261205/tools/gmail.mjs'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/tools/gcp-alerts', '/o/rel-20261205/tools/gcp-alerts'],
     ['ln', '-sfn', 'rel-20261205', '/o/current.tmp'],
     ['mv', '-T', '/o/current.tmp', '/o/current'],

@@ -413,5 +413,40 @@
     },
     "stdin": true,
     "timeoutSec": 60
+  },
+  "gmail-list": {
+    "argv": ["/usr/bin/node", "/opt/bots/current/tools/gmail.mjs", "list", "--max", "{max}", "--unread-only", "{unread-only}"],
+    "secrets": { "GMAIL_PASSWORD": "shared:gmail-password" },
+    "env": { "GMAIL_USER": "<set by operator>" },
+    "args": { "max": { "pattern": "[0-9]{1,3}" }, "unread-only": { "enum": ["yes", "no"] } },
+    "timeoutSec": 120
+  },
+  "gmail-trash": {
+    "argv": ["/usr/bin/node", "/opt/bots/current/tools/gmail.mjs", "trash"],
+    "secrets": { "GMAIL_PASSWORD": "shared:gmail-password" },
+    "env": { "GMAIL_USER": "<set by operator>" },
+    "stdin": true,
+    "timeoutSec": 120
+  },
+  "gmail-archive": {
+    "argv": ["/usr/bin/node", "/opt/bots/current/tools/gmail.mjs", "archive"],
+    "secrets": { "GMAIL_PASSWORD": "shared:gmail-password" },
+    "env": { "GMAIL_USER": "<set by operator>" },
+    "stdin": true,
+    "timeoutSec": 120
+  },
+  "gmail-important": {
+    "argv": ["/usr/bin/node", "/opt/bots/current/tools/gmail.mjs", "important"],
+    "secrets": { "GMAIL_PASSWORD": "shared:gmail-password" },
+    "env": { "GMAIL_USER": "<set by operator>" },
+    "stdin": true,
+    "timeoutSec": 120
+  },
+  "gmail-read": {
+    "argv": ["/usr/bin/node", "/opt/bots/current/tools/gmail.mjs", "read"],
+    "secrets": { "GMAIL_PASSWORD": "shared:gmail-password" },
+    "env": { "GMAIL_USER": "<set by operator>" },
+    "stdin": true,
+    "timeoutSec": 120
   }
 }

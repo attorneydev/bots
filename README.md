@@ -133,7 +133,7 @@ Then the bot runs `bots secret-run daily-report --period week`. Rules: `argv[0]`
 `argv` needs an `args.x` rule, either `{ "enum": [...] }` or `{ "pattern": "<regex>" }` (a pattern must match the whole
 value; it is anchored for you); env names match
 `^[A-Z][A-Z0-9_]{0,63}$`; `timeoutSec` is 1-120 (default 60); `shared:<name>` is read from `_shared`, `bot:<name>` from
-the calling bot's own scope. An invalid entry disables only that id. Args are strings of at most 200 characters without control characters; an
+the calling bot's own scope. An optional `"env": { "NAME": "literal" }` sets fixed, non-secret environment variables on the unit (names as above, not `BOTS_BOT` and not also a secret; values are plain strings of at most 200 characters without control characters). Only the operator writes them; a bot cannot change them. An invalid entry disables only that id. Args are strings of at most 200 characters without control characters; an
 unknown, missing or extra arg, a secret that does not exist, or an id the bot does not list is refused before anything
 runs. The command runs in its own transient unit (dynamic user, no home, same network restrictions as bot runs), without a
 shell, with the secrets passed as systemd credentials. systemd's variable expansion is off, so `$VAR` in an argument
@@ -156,13 +156,15 @@ so the owner can extend `allowTools`. Allowed tools appear to the bot as `mcp__<
 
 ### Bundled data tools
 
-Three tools are installed with each release at `<BOTS_OPT>/current/tools/` and are meant to be wired up through `secret-run`;
+Four tools are installed with each release at `<BOTS_OPT>/current/tools/` and are meant to be wired up through `secret-run`;
 ready-made entries are in `examples/commands.json` (copy what you need into `_commands.json`).
 
 - `asc.mjs` (App Store Connect): `apps`, `keywords --app`, `ranks --app --locale --country` (public iTunes Search ranks per keyword, rate limited, needs `timeoutSec` 120), `sales --date` (daily downloads, updates, in-app units, proceeds per currency). Vault entries: `asc-key-id`, `asc-issuer-id`, `asc-private-key` (the `.p8` may be pasted on one line), and `asc-vendor-number` for `sales` (all `shared:`).
 - `mixpanel.mjs`: `projects` (ids and names the service account can read), `events --project`, `count --project --event --from --to [--type unique|general]` (daily counts, at most 92 days; `--region eu|us|in`, default `eu`). Vault entries: `mixpanel-user`, `mixpanel-secret` (a service account; `shared:`).
 
 - `gh-issue.mjs`: `list --repo owner/name [--state open|closed|all] [--search text]` (up to 50 issues, no pull requests), `create --repo --title [--labels a,b]` and `comment --repo --number` (the body comes from stdin, 1-60000 chars, so those commands need `"stdin": true`; `create` appends an "Opened by the bots platform (<bot>)" footer and retries once without labels if GitHub rejects them). Vault entry: `github-issues-token` (`shared:`, exposed as `GITHUB_TOKEN`). The token is broad, so the tool is the limit: give each project its own command ids whose `repo` is an `enum` of that project's repos (see `gh-issues-*`, `gh-issue-new-*`, `gh-issue-comment-*` in `examples/commands.json`).
+
+- `gmail.mjs` (Gmail over IMAP, `imap.gmail.com:993`, no dependencies): `list --max 1..100 [--unread-only yes|no]` (INBOX, unread first then newest first: `{ total, unread, messages: [{ uid, date, from, subject, unread, starred, snippet }] }`, read with `BODY.PEEK` so nothing is marked read), and `trash`, `archive` (marks read, removes the Inbox label), `important` (read + starred) and `read`, which take 1-300 UIDs (digits, separated by commas, spaces or newlines) on stdin, so they need `"stdin": true`, and answer `{ ok: true, count }`. Trash moves to the account's `\Trash` mailbox with `UID MOVE`; nothing is ever expunged or deleted for good. Vault entry: `gmail-password` (`shared:`, a Gmail app password, exposed as `GMAIL_PASSWORD`); the account comes from `GMAIL_USER`, set with the entry's `env` key (see Secrets). `GMAIL_IMAP_TEST=host:port` makes the tool use plain TCP to a fake server; it exists for the tests only and is never set in a unit. Entries: `gmail-*` in `examples/commands.json`.
 
 All print one JSON document; on an API error, an unexpected response or a result that cannot be trusted they print `{ error, status, detail }` and exit 1. A bad or unknown argument or a missing vault entry exits 2 with one line on stderr. Every request has a timeout (10 s iTunes, 20 s Apple and Mixpanel).
 
