@@ -1,3 +1,4 @@
 paths-ignore:
   - "test/webpush.test.js"
   - "opt/tools/asc.mjs"
+  - "spikes/s8/webpush.test.mjs"  # removed from the tree; still in history (same RFC 8291 vectors)

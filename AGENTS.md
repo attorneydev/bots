@@ -44,7 +44,7 @@ timedatectl show -p Timezone --value
 ## Install
 
 ```bash
-git clone https://github.com/<owner>/bots.git && cd bots      # skip if you are already in a checkout
+git clone https://github.com/attorneydev/bots.git && cd bots      # skip if you are already in a checkout
 sudo ./install.sh --dry-run                                      # review
 sudo ./install.sh [--tz Europe/Amsterdam] [--tailscale-serve --ts-user <login>] [--with-backup] [--grant-sudo] [--install-node]
 ```

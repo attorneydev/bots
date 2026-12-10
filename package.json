@@ -5,6 +5,6 @@
   "license": "MIT",
   "type": "module",
   "engines": { "node": ">=22" },
-  "repository": { "type": "git", "url": "git+https://github.com/<owner>/bots.git" },
+  "repository": { "type": "git", "url": "git+https://github.com/attorneydev/bots.git" },
   "scripts": { "start": "node server.js", "test": "node --test 'test/*.test.js'" }
 }

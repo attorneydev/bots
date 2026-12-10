@@ -2,4 +2,4 @@
 useDefault = true
 [allowlist]
 description = "RFC 8291 public test vectors; PEM header literal in asc.mjs (no key)"
-paths = ['''test/webpush\.test\.js''', '''opt/tools/asc\.mjs''']
+paths = ['''test/webpush\.test\.js''', '''opt/tools/asc\.mjs''', '''spikes/s8/webpush\.test\.mjs''']

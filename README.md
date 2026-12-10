@@ -15,7 +15,7 @@ Using Claude this way is subject to Anthropic's usage policy for automated use; 
 Install by hand (3 commands) or hand the job to an AI coding agent. Both end the same way: the human stores the Claude token.
 
 ```bash
-git clone https://github.com/<owner>/bots.git && cd bots
+git clone https://github.com/attorneydev/bots.git && cd bots
 sudo ./install.sh            # add --tailscale-serve --ts-user you@example.com for access from your devices
 bin/bots-secrets claude-token   # as your normal user; paste the output of `claude setup-token`
 ```
@@ -30,7 +30,7 @@ agent (Claude Code, Codex, ...) a ready-made prompt. The agent follows [AGENTS.m
 detect, and never touches secrets: you store the Claude token yourself. Paste this into the agent on the target machine:
 
 ```
-Install bots from https://github.com/<owner>/bots on this machine. Clone it, read AGENTS.md and follow it exactly.
+Install bots from https://github.com/attorneydev/bots on this machine. Clone it, read AGENTS.md and follow it exactly.
 Ask me only for what you cannot detect (Tailscale login, whether to enable backups). Use install.sh with sudo (this
 request authorizes that). Never read, paste or ask for secrets or tokens: when the install is done, tell me the command
 I must run myself to store my Claude token. Finish by showing me the verification output and the URL to open.
