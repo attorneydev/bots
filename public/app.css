@@ -284,3 +284,8 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
   #chat:not(.open) > * { display:none; }
   #chat:not(.open)::after { content:"Select a bot"; margin:auto; color:var(--faint); font-size:15px; }
 }
+
+/* bot profile: model and effort side by side */
+.psets { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin:10px 0; }
+.psets .f { display:flex; flex-direction:column; gap:5px; min-width:0; }
+.psets label { font-size:12px; color:var(--mut); }

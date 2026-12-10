@@ -328,19 +328,28 @@ test('instructions: read, write atomically, sre is read-only, unknown bot 404', 
   assert.equal(fs.readFileSync(path.join(s.cfg.home, 'sre', 'CLAUDE.md'), 'utf8'), 'ops');
 });
 
-test('name: set, empty removes, keeps other keys, sre 403, unknown 404', async () => {
+test('settings: name, model, effort; empty removes, keeps other keys, sre 403, unknown 404', async () => {
   const s = setup();
   await s.call('POST', ['bots'], body());
   const file = path.join(s.cfg.home, 'a1', 'bot.json');
-  assert.deepEqual(await s.call('POST', ['bots', 'a1', 'name'], { displayName: 'Mail Asistanı' }), { code: 200, data: { ok: true } });
+  assert.deepEqual(await s.call('POST', ['bots', 'a1', 'settings'], { displayName: 'Mail Asistanı' }), { code: 200, data: { ok: true } });
   const j = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(j.displayName, 'Mail Asistanı'); assert.equal(j.description, 'd'); assert.equal(j.preset, 'ops');
-  assert.equal((await s.call('POST', ['bots', 'a1', 'name'], { displayName: 'x'.repeat(41) })).code, 400);
-  assert.equal((await s.call('POST', ['bots', 'a1', 'name'], { displayName: ' ' })).code, 200);
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { displayName: 'x'.repeat(41) })).code, 400);
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { displayName: ' ' })).code, 200);
   const k = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal('displayName' in k, false); assert.equal(k.description, 'd');
-  assert.equal((await s.call('POST', ['bots', 'nope', 'name'], { displayName: 'a' })).code, 404);
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { model: 'sonnet', effort: 'high' })).code, 200);
+  const m = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(m.model, 'sonnet'); assert.equal(m.effort, 'high');
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { model: 'opes' })).code, 400);
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { effort: 'huge' })).code, 400);
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { preset: 'sre' })).code, 400);
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], {})).code, 400);
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { model: '' })).code, 200);
+  assert.equal('model' in JSON.parse(fs.readFileSync(file, 'utf8')), false);
+  assert.equal((await s.call('POST', ['bots', 'nope', 'settings'], { displayName: 'a' })).code, 404);
   fs.mkdirSync(path.join(s.cfg.home, 'sre'));
   fs.writeFileSync(path.join(s.cfg.home, 'sre', 'bot.json'), '{"preset":"sre"}');
-  assert.equal((await s.call('POST', ['bots', 'sre', 'name'], { displayName: 'a' })).code, 403);
+  assert.equal((await s.call('POST', ['bots', 'sre', 'settings'], { displayName: 'a' })).code, 403);
 });

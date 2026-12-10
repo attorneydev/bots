@@ -82,24 +82,34 @@ function renderRoutines(d) {
     d.schedules.length ? list : el('div', 'empty', 'No routines. The bot runs only when you message it.'));
 }
 
-// ---- Display name (the slug stays the id)
+// ---- Settings: display name (the slug stays the id), model, effort
+const MODELS = ['opus', 'sonnet', 'haiku'], EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const cap = v => v[0].toUpperCase() + v.slice(1);
 const nameRow = el('div', 'panel'), nameIn = el('input'), nameSave = el('button', 'pri', 'Save'), nameHint = el('div', 'hint'), nameErr = el('div', 'err-text');
 nameIn.maxLength = 40; nameIn.setAttribute('aria-label', 'Name');
+const modelSel = el('select'), effortSel = el('select');
+for (const v of MODELS) { const o = el('option', null, cap(v)); o.value = v; modelSel.append(o); }
+for (const v of EFFORTS) { const o = el('option', null, cap(v)); o.value = v; effortSel.append(o); }
+const labeled = (text, input, id) => { const f = el('div', 'f'), l = el('label', null, text); input.id = id; l.htmlFor = id; f.append(l, input); return f; };
+const sets = el('div', 'psets'); sets.append(labeled('Model', modelSel, 'pmodel'), labeled('Effort', effortSel, 'peffort'));
 function renderName(b, editable) {
   nameRow.hidden = !editable; nameIn.value = b.displayName || ''; nameIn.placeholder = b.name; nameErr.textContent = '';
-  nameHint.textContent = `ID: ${b.name} (used in links and folders; it does not change)`;
+  modelSel.value = MODELS.includes(b.model) ? b.model : 'opus'; // a full claude-* id shows as its family default; saving sets the alias
+  effortSel.value = EFFORTS.includes(b.effort) ? b.effort : 'medium';
+  nameHint.textContent = `ID: ${b.name} (used in links and folders; it does not change). Model and effort apply from the next message.`;
 }
 nameSave.onclick = async () => {
   nameSave.disabled = true; nameErr.textContent = '';
   try {
-    await api(`/bots/${enc(name)}/name`, { displayName: nameIn.value });
+    await api(`/bots/${enc(name)}/settings`, { displayName: nameIn.value, model: modelSel.value, effort: effortSel.value });
     const shown = nameIn.value.trim() || name;
     $('ctitle').textContent = titleEl.textContent = shown; paintAvatar($('cav'), shown);
     for (const fn of hooks.renamed) fn();
+    nameSave.textContent = 'Saved'; setTimeout(() => { nameSave.textContent = 'Save'; }, 1500);
   } catch (e) { nameErr.textContent = e.message; }
   nameSave.disabled = false;
 };
-nameRow.append(nameIn, nameSave, nameHint, nameErr);
+nameRow.append(nameIn, sets, nameSave, nameHint, nameErr);
 
 async function open() {
   name = $('ctitle').dataset.name;
