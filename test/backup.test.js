@@ -13,21 +13,21 @@ function fixture(t) {
   w(path.join(home, '_common.md'));
   w(path.join(home, 'alpha/bot.json'), '{"description":"a"}');
   w(path.join(home, '_trash/old/bot.json'), '{"description":"o"}');
-  for (const f of ['alpha/memory/note.md', 'alpha/claude/x.json', 'alpha/chrome/Cookies', 'alpha/work.txt',
-    '_server/schedules/alpha.json', '_server/runs/alpha/r.json']) w(path.join(data, f));
+  for (const f of ['alpha/memory/note.md', 'alpha/claude/x.json', 'alpha/chrome/Cookies', 'alpha/work.txt', 'alpha/node_modules/m/i.js',
+    'alpha/project/app/x.js', '_server/schedules/alpha.json', '_server/runs/alpha/r.json', '_server/push/vapid.json', '_tools/ha/manifest.json']) w(path.join(data, f));
   w(path.join(root, 'bots-secrets/_shared/t'));
   fs.mkdirSync(out);
   return { home, data, out, w, env: { ...process.env, BOTS_HOME: home, BOTS_DATA: data, BOTS_BACKUP_DIR: out } };
 }
 
-test('backup excludes secrets, claude and chrome', (t) => {
+test('backup keeps bot work and chat history; excludes secrets, claude, chrome, push keys and rebuildable dirs', (t) => {
   const f = fixture(t);
   execFileSync('bash', ['deploy/backup.sh'], { env: f.env });
   const files = fs.readdirSync(path.join(f.out, 'daily'));
   assert.equal(files.length, 1);
   const list = execFileSync('tar', ['-tzf', path.join(f.out, 'daily', files[0])], { encoding: 'utf8' });
-  for (const s of ['alpha/memory/note.md', '_server/schedules/alpha.json', '_trash/old/bot.json']) assert.ok(list.includes(s), s);
-  for (const s of ['/claude/', '/chrome/', 'work.txt', '_server/runs', 'bots-secrets']) assert.ok(!list.includes(s), s);
+  for (const s of ['alpha/memory/note.md', 'alpha/work.txt', '_server/schedules/alpha.json', '_server/runs/alpha/r.json', '_tools/ha/manifest.json', '_trash/old/bot.json']) assert.ok(list.includes(s), s);
+  for (const s of ['/claude/', '/chrome/', 'node_modules', 'alpha/project', '_server/push', 'bots-secrets']) assert.ok(!list.includes(s), s);
 });
 
 test('backup: bot named claude is fine; forbidden dir in archive is rejected', (t) => {
