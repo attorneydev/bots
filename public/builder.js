@@ -3,6 +3,7 @@ import { $, el, api, hooks, nav, icon, schedWhen } from './core.js';
 import { extractDraft } from './draft.js';
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const MODELS = ['opus', 'sonnet', 'haiku'];
 
 const entryText = e => `${schedWhen(e)} — ${String(e.prompt ?? '')}`;
 const schedText = s => {
@@ -27,7 +28,9 @@ function buildCard(d) {
   const head = el('div', 'head'); head.append(icon('spark', 14), 'BOT DRAFT');
   const name = el('input'); name.value = String(d.name ?? ''); name.autocapitalize = 'none'; name.spellcheck = false;
   const desc = el('input'); desc.value = String(d.description ?? '');
-  const model = el('input'); model.value = String(d.model ?? ''); model.placeholder = 'sonnet';
+  const model = el('select');
+  for (const v of ['', ...MODELS]) { const o = el('option', null, v ? v[0].toUpperCase() + v.slice(1) : 'default (Opus)'); o.value = v; model.append(o); }
+  model.value = MODELS.includes(d.model) ? d.model : '';
   const effort = el('select');
   for (const v of ['', ...EFFORTS]) { const o = el('option', null, v || 'default'); o.value = v; effort.append(o); }
   effort.value = EFFORTS.includes(d.effort) ? d.effort : '';
@@ -43,7 +46,7 @@ function buildCard(d) {
   go.onclick = async () => {
     err.textContent = ''; go.disabled = true;
     const body = { name: name.value.trim(), description: desc.value.trim(), instructions: instr.value };
-    if (model.value.trim()) body.model = model.value.trim();
+    if (model.value) body.model = model.value;
     if (effort.value) body.effort = effort.value;
     if (tmo.value.trim()) body.timeoutMin = Number(tmo.value);
     if (Array.isArray(d.schedule)) body.schedule = d.schedule;

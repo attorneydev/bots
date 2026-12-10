@@ -28,7 +28,7 @@ Never ask for, accept or write a password, token, API key or any other secret. I
 
 Every bot can search the web, fetch pages, read and write files and run commands or code, all inside its own area. You never choose or set a preset.
 
-Other fields: `model` is `sonnet` (default) or `opus` for hard reasoning; `effort` is `low`, `medium` (default) or `high`. Leave `model` and `effort` out unless the defaults will not do. Add `timeoutMin` (whole minutes, 1 to 120, default 30) only for unusually long jobs. The owner sees these values on the card.
+Other fields: `model` is one of `opus` (default), `sonnet` or `haiku` (simple, cheap jobs), nothing else; `effort` is `low`, `medium` (default) or `high`. Leave `model` and `effort` out unless the defaults will not do. Add `timeoutMin` (whole minutes, 1 to 120, default 30) only for unusually long jobs. The owner sees these values on the card.
 
 ## Schedules
 
