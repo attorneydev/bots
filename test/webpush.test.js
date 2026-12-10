@@ -1,3 +1,4 @@
+// RFC 8291 Appendix A public test vectors, not secrets
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPublicKey, createVerify, createECDH } from 'node:crypto';

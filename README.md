@@ -28,7 +28,7 @@ bin/bots-admin list
 
 Other commands: `claude-update`, `trash`, `restore`, `purge`; add `--dry-run` to see the sudo calls without running them.
 
-Run it as a service: `deploy/myserver/44-bots.sh` (as root) writes `/etc/default/bots` and `bots.service`
+Run it as a service: `deploy/systemd/44-bots.sh` (as root, with `BOTS_OPERATOR_USER`, `BOTS_TAILNET_HOST`, `BOTS_TS_USER` set) writes `/etc/default/bots` and `bots.service`
 (`User=` the server user, `WorkingDirectory=/srv/apps/bots`, `Restart=always`). Config names and defaults are in
 `deploy/bots.env.example` (`PORT`, `BOTS_TZ`, `BOTS_MAX_PARALLEL`, `BOTS_HOME`, `BOTS_DATA`, `BOTS_SECRETS`, `BOTS_OPT`,
 `BOTS_HOSTS`, `BOTS_TS_USER`, `BOTS_LIMIT_HOLD_MIN`, `BOTS_SUDO`). `PORT` and `BOTS_TZ` have real effect only via the environment file; keep
@@ -61,7 +61,7 @@ Bots can be grouped into projects (the app lists them under a header with the pr
 `<BOTS_HOME>/_projects.json`; the web API never writes it. It is reloaded with the bots:
 
 ```json
-{ "merge": { "name": "Merge", "icon": "merge.png", "paths": ["/home/operator/projects/merge"] } }
+{ "my-app": { "name": "My App", "icon": "my-app.png", "paths": ["/home/operator/projects/my-app"] } }
 ```
 
 `id` follows the bot name rules; `icon` (optional) is a plain png/jpg/webp file name in `<BOTS_HOME>/_projects/`; `paths`
@@ -283,9 +283,9 @@ Rollback: `deploy/ship.sh` does it itself when the health check fails (reset to 
 `GET /health` (503 when not ok): `ok`, `uptimeSec`, `running` (active runs), `lastTick` (scheduler), `authOk`
 (Claude token valid), `pushOk` (push delivery healthy), `limitedUntil` (usage-limit hold end or null).
 
-Monitoring (`deploy/myserver/45-bots-ops.sh` installs the timers): `deploy/bots-metrics.sh` writes
+Monitoring (`deploy/systemd/45-bots-ops.sh` installs the timers): `deploy/bots-metrics.sh` writes
 `bots_up`, `bots_auth_ok`, `bots_running`, `bots_push_ok`, `bots_backup_last_success_timestamp_seconds` and the
-offsite, verify and offsite-verify timestamps; alert rules are in `deploy/monitoring/bots-alerts.json` (BotsDown,
+offsite, verify and offsite-verify timestamps; the output file is `BOTS_METRICS_OUT` (read from `/etc/default/bots`; default `/var/lib/bots-metrics/bots.prom`, point it at your node_exporter textfile dir); alert rules are in `deploy/monitoring/bots-alerts.json` (replace the `instance="my-server"` label with yours when pushing) (BotsDown,
 BotAuthExpired, BotsBackupStale, BotsOffsiteStale, BotsVerifyStale, BotsOffsiteVerifyStale, BotsPushFailing). The two offsite rules arm only after the first successful run of their
 timer: after the first `ship.sh` with this version, start `bots-offsite-verify.service` once and check that
 `bots_offsite_verify_last_success_timestamp_seconds` in `bots.prom` is non-zero.

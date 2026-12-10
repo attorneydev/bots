@@ -246,7 +246,7 @@ test('examples/commands.json is valid for the server parser', () => {
   const cmds = JSON.parse(fs.readFileSync(new URL('../examples/commands.json', import.meta.url), 'utf8'));
   assert.equal(Object.keys(cmds).length, 21);
   assert.equal(parseEntry(cmds["gh-issue-new-app2"]).stdin, true);
-  assert.deepEqual(parseEntry(cmds["gh-issues-bob"]).rules.repo.enum, ["acme/bob"]);
+  assert.deepEqual(parseEntry(cmds["gh-issues-app3"]).rules.repo.enum, ["acme/app3"]);
   for (const [id, e] of Object.entries(cmds)) assert.ok(parseEntry(e), id);
   const r = parseEntry(cmds['aso-ranks']);
   assert.equal(r.timeoutSec, 120);

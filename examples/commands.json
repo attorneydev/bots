@@ -162,7 +162,7 @@
       }
     }
   },
-  "gh-issues-merge": {
+  "gh-issues-app1": {
     "argv": [
       "/usr/bin/node",
       "/opt/bots/current/tools/gh-issue.mjs",
@@ -178,8 +178,8 @@
     "args": {
       "repo": {
         "enum": [
-          "acme/merge",
-          "acme/app3-site"
+          "acme/my-app",
+          "acme/my-site"
         ]
       },
       "state": {
@@ -192,7 +192,7 @@
     },
     "timeoutSec": 60
   },
-  "gh-issue-new-merge": {
+  "gh-issue-new-app1": {
     "argv": [
       "/usr/bin/node",
       "/opt/bots/current/tools/gh-issue.mjs",
@@ -208,8 +208,8 @@
     "args": {
       "repo": {
         "enum": [
-          "acme/merge",
-          "acme/app3-site"
+          "acme/my-app",
+          "acme/my-site"
         ]
       },
       "title": {
@@ -219,7 +219,7 @@
     "stdin": true,
     "timeoutSec": 60
   },
-  "gh-issue-comment-merge": {
+  "gh-issue-comment-app1": {
     "argv": [
       "/usr/bin/node",
       "/opt/bots/current/tools/gh-issue.mjs",
@@ -235,8 +235,8 @@
     "args": {
       "repo": {
         "enum": [
-          "acme/merge",
-          "acme/app3-site"
+          "acme/my-app",
+          "acme/my-site"
         ]
       },
       "number": {
@@ -262,7 +262,7 @@
     "args": {
       "repo": {
         "enum": [
-          "acme/my-app",
+          "acme/my-app-mobile",
           "acme/my-app-backend",
           "acme/my-app-site"
         ]
@@ -293,7 +293,7 @@
     "args": {
       "repo": {
         "enum": [
-          "acme/my-app",
+          "acme/my-app-mobile",
           "acme/my-app-backend",
           "acme/my-app-site"
         ]
@@ -321,7 +321,7 @@
     "args": {
       "repo": {
         "enum": [
-          "acme/my-app",
+          "acme/my-app-mobile",
           "acme/my-app-backend",
           "acme/my-app-site"
         ]
@@ -333,7 +333,7 @@
     "stdin": true,
     "timeoutSec": 60
   },
-  "gh-issues-bob": {
+  "gh-issues-app3": {
     "argv": [
       "/usr/bin/node",
       "/opt/bots/current/tools/gh-issue.mjs",
@@ -349,7 +349,7 @@
     "args": {
       "repo": {
         "enum": [
-          "acme/bob"
+          "acme/app3"
         ]
       },
       "state": {
@@ -362,7 +362,7 @@
     },
     "timeoutSec": 60
   },
-  "gh-issue-new-bob": {
+  "gh-issue-new-app3": {
     "argv": [
       "/usr/bin/node",
       "/opt/bots/current/tools/gh-issue.mjs",
@@ -378,7 +378,7 @@
     "args": {
       "repo": {
         "enum": [
-          "acme/bob"
+          "acme/app3"
         ]
       },
       "title": {
@@ -388,7 +388,7 @@
     "stdin": true,
     "timeoutSec": 60
   },
-  "gh-issue-comment-bob": {
+  "gh-issue-comment-app3": {
     "argv": [
       "/usr/bin/node",
       "/opt/bots/current/tools/gh-issue.mjs",
@@ -404,7 +404,7 @@
     "args": {
       "repo": {
         "enum": [
-          "acme/bob"
+          "acme/app3"
         ]
       },
       "number": {

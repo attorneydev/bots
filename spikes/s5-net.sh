@@ -7,7 +7,7 @@ P=(-p IPAddressDeny=127.0.0.0/8 -p IPAddressDeny=::/0 -p IPAddressDeny=link-loca
    -p IPAddressAllow=127.0.0.53/32)
 CHECKS=(
  "/usr/bin/curl -sS -m 5 -o /dev/null -w %{http_code} http://127.0.0.1:8787/"
- "/usr/bin/curl -sS -m 5 -o /dev/null -w %{http_code} http://10.9.9.1:80/"
+ "/usr/bin/curl -sS -m 5 -o /dev/null -w %{http_code} http://192.0.2.1:80/"
  "/usr/bin/curl -sS -m 5 -o /dev/null -w %{http_code} http://100.64.0.1:8787/"
  "/usr/bin/curl -sS -m 5 -o /dev/null -w %{http_code} http://$DOCKER_IP/"
  "/usr/bin/curl -6 -sS -m 5 -o /dev/null -w %{http_code} https://example.com"

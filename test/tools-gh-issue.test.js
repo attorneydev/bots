@@ -7,7 +7,7 @@ const resp = (status, body) => ({ status, ok: status < 300, json: async () => bo
 const args = (cmd, o) => [cmd, ...Object.entries(o).flatMap(([k, v]) => ['--' + k, String(v)])];
 
 test('validate: repo, state, search, title, number, labels, body', () => {
-  const ok = { repo: 'acme/merge', title: 'T' };
+  const ok = { repo: 'acme/my-app', title: 'T' };
   assert.doesNotThrow(() => validate('create', { ...ok, labels: 'bug,help wanted' }, 'body'));
   assert.doesNotThrow(() => validate('list', { repo: 'a/b.c_d', state: 'all', search: 'crash' }));
   assert.doesNotThrow(() => validate('comment', { repo: 'a/b', number: '12' }, 'x'));

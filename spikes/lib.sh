@@ -36,10 +36,10 @@ spike_install() {
 
 claude_wrap() { echo /opt/bots/spike/claude-wrap.sh; }
 
-# record <S-id> <PASS|FAIL|PARTIAL> <evidence-file> [design-impact]  -> docs/superpowers/spikes/<s-id>.md (per-spike files were merged into 2026-12-05-results.md and deleted)
+# record <S-id> <PASS|FAIL|PARTIAL> <evidence-file> [design-impact]  -> spikes/out/<s-id>.md
 record() {
   local id=$1 res=$2 ev=$3 impact=${4:-none}
-  local out="$SPIKE_DIR/../docs/superpowers/spikes/$(echo "$id" | tr 'A-Z' 'a-z').md"
+  local out="$SPIKE_DIR/out/$(echo "$id" | tr 'A-Z' 'a-z').md"
   { printf '## %s\n\nResult: %s\n\nEvidence:\n\n```\n' "$id" "$res"; cat "$ev"
     printf '\n```\n\nDesign impact: %s\n' "$impact"; } > "$out"
 }

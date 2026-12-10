@@ -77,7 +77,7 @@ test('command set: accepted manifest, refusals', async () => {
   no('a-b', man(t, { surprise: 1 }), /invalid manifest/);
   no('op-cmd', man(t), /operator command/);
   no('Bad_ID', man(t), /bad command id/);
-  for (const h of ['127.0.0.1', '127.0.0.0/24', '100.64.0.5', '100.100.100.100', '169.254.1.1', '8.8.8.8', '::1', 'fe80::2', '10.9.9.0/23', '192.168.0.0/16', '10.0.0.0/8',
+  for (const h of ['127.0.0.1', '127.0.0.0/24', '100.64.0.5', '100.100.100.100', '169.254.1.1', '8.8.8.8', '::1', 'fe80::2', '10.9.8.0/23', '192.168.0.0/16', '10.0.0.0/8',
     '10.9.9.50', '10.9.9.0/24', '172.17.0.0/24', '172.17.0.1', 'nope', '10.0.0.1/33', '192.168.1.1%eth0']) no('a-b', man(t, { allowHosts: [h] }), /allowHosts/);
   no('a-b', man(t, { allowHosts: Array.from({ length: 11 }, (_, i) => `10.0.0.${i + 1}`) }), /at most 10/);
   for (let i = 0; i < 18; i++) assert.equal(t.cmd('mybot', 'set', `c-${String.fromCharCode(97 + i)}`, man(t)).ok, true);

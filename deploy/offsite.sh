@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bots günlük offsite yedek (bots-offsite.timer, operator): en yeni daily arşivi gpg ile şifreler, özel git deposuna iter.
+# bots günlük offsite yedek (bots-offsite.timer, operator user): en yeni daily arşivi gpg ile şifreler, özel git deposuna iter.
 # Gerekli env: BOTS_OFFSITE_REMOTE (git URL), BOTS_BACKUP_PASSFILE (parola dosyası). Parola asla yazdırılmaz.
 set -euo pipefail
 umask 077

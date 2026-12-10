@@ -64,7 +64,7 @@ test('bots-alerts.json has the seven rules', () => {
   assert.match(rules[4].expr, /bots_verify_last_success_timestamp_seconds/);
   assert.match(rules[5].expr, /bots_offsite_verify_last_success_timestamp_seconds/);
   assert.equal(rules[5].threshold, 950400);
-  assert.equal(rules[6].expr, 'bots_push_ok{job="node",instance="myserver"}');
+  assert.equal(rules[6].expr, 'bots_push_ok{job="node",instance="my-server"}');
   assert.equal(rules[6].for, '30m');
   assert.match(rules[5].expr, /> 0\)$/); // inert until the first success
   assert.equal(rules[5].noData, 'OK'); assert.equal(rules[6].noData, 'OK');

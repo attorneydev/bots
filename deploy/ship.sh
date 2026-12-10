@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy: run by operator from ~/projects/bots. Tests the source, fast-forwards the live checkout, installs, restarts,
+# Deploy: run by the operator user from the dev checkout. Tests the source, fast-forwards the live checkout, installs, restarts,
 # checks /health; rolls back to the previous commit if the health check fails.
 set -euo pipefail
 SRC=$(cd "$(dirname "$0")/.." && pwd -P)

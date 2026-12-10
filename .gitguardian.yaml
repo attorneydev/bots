@@ -1,0 +1,4 @@
+paths-ignore:
+  - "test/webpush.test.js"
+  - "spikes/s8/webpush.test.mjs"
+  - "opt/tools/asc.mjs"

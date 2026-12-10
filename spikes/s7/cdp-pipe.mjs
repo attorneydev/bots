@@ -1,7 +1,7 @@
 // Zero-dep CDP client over --remote-debugging-pipe. cage (parent) -> sh (wlr-randr, then exec) -> Chrome (owns fds 3/4).
 // Stealth rules: no Runtime.enable; page code runs in an isolated world (Page.createIsolatedWorld); the page DOM is never
 // modified; clicks only via Input.dispatch* (trusted events); no page-side fetch.
-// Non-default flags/env: see docs/superpowers/spikes/2026-12-05-results.md "Flags and env".
+// Non-default flags/env: see the spike notes.
 import { spawn, execFileSync } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';

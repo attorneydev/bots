@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# En yeni bots yedeğini geçici dizine açıp bot tanımlarının yüklenebildiğini doğrular (bots-verify.timer, operator).
+# En yeni bots yedeğini geçici dizine açıp bot tanımlarının yüklenebildiğini doğrular (bots-verify.timer, operator user).
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOME_DIR="${BOTS_HOME:-/srv/apps/bots-home}"

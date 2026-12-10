@@ -3,3 +3,6 @@ spikes/out/
 node_modules/
 .superpowers/
 spikes/s7/bin/
+docs/superpowers/
+docs/HANDOFF-*.md
+HANDOVER-*.md

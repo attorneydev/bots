@@ -2,7 +2,9 @@
 # bots /health -> node_exporter textfile metrikleri (bots-metrics.timer, 30 sn, root).
 set -euo pipefail
 URL="${BOTS_HEALTH_URL:-http://127.0.0.1:8787/health}"
-OUT="${BOTS_METRICS_OUT:-/var/lib/myserver-metrics/bots.prom}"
+# the unit has no EnvironmentFile: pick BOTS_METRICS_OUT up from /etc/default/bots (root-only) unless already set
+[[ -z ${BOTS_METRICS_OUT:-} ]] && BOTS_METRICS_OUT="$(grep -oP '^BOTS_METRICS_OUT=\K.*' /etc/default/bots 2>/dev/null || true)"
+OUT="${BOTS_METRICS_OUT:-/var/lib/bots-metrics/bots.prom}"
 BK="${BOTS_BACKUP_DIR:-/srv/backup/bots}"
 
 body="$(curl -s --max-time 5 -w '\n%{http_code}' "$URL" 2>/dev/null)" || body=""

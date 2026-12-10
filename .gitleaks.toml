@@ -1,0 +1,5 @@
+[extend]
+useDefault = true
+[allowlist]
+description = "RFC 8291 public test vectors; PEM header literal in asc.mjs (no key)"
+paths = ['''test/webpush\.test\.js''', '''spikes/s8/webpush\.test\.mjs''', '''opt/tools/asc\.mjs''']

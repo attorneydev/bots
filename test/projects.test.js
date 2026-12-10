@@ -19,13 +19,13 @@ test('EXCLUDES covers secrets, credentials and build output', () => {
 test('loadProjects: order, validation, missing file', () => {
   assert.equal(loadProjects(`${tmp}/home`).projects.size, 0);
   assert.equal(loadProjects(`${tmp}/home`).error, null);
-  fs.writeFileSync(`${tmp}/home/_projects.json`, JSON.stringify({ merge: { name: 'Merge', icon: 'merge.png', paths: ['/x'] }, bad: { name: 'B', icon: '../x.png' }, Up: { name: 'U' }, app2: { name: 'app2' } }));
+  fs.writeFileSync(`${tmp}/home/_projects.json`, JSON.stringify({ first: { name: 'First', icon: 'first.png', paths: ['/x'] }, bad: { name: 'B', icon: '../x.png' }, Up: { name: 'U' }, second: { name: 'Second' } }));
   const r = loadProjects(`${tmp}/home`);
-  assert.deepEqual([...r.projects.keys()], ['merge', 'app2']);
-  assert.deepEqual(r.projects.get('app2').paths, []);
+  assert.deepEqual([...r.projects.keys()], ['first', 'second']);
+  assert.deepEqual(r.projects.get('second').paths, []);
   assert.match(r.error, /bad, Up/);
-  assert.equal(iconFile(cfg, r.projects.get('merge')), `${tmp}/home/_projects/merge.png`);
-  assert.equal(iconFile(cfg, r.projects.get('app2')), null);
+  assert.equal(iconFile(cfg, r.projects.get('first')), `${tmp}/home/_projects/first.png`);
+  assert.equal(iconFile(cfg, r.projects.get('second')), null);
   fs.writeFileSync(`${tmp}/home/_projects.json`, '{nope');
   assert.equal(loadProjects(`${tmp}/home`).projects.size, 0);
   assert.ok(loadProjects(`${tmp}/home`).error);
@@ -50,23 +50,23 @@ test('mirror syncs through sudo, shares a running sync, retries a failed one', a
   };
   const logs = [];
   const m = createMirror({ cfg, exec, now: () => t, log: x => logs.push(x) });
-  const p = { id: 'merge', name: 'Merge', paths: [`${tmp}/u/code/app`, '/nope'] };
-  fs.mkdirSync(`${cfg.data}/_mirror/merge`, { recursive: true });
+  const p = { id: 'first', name: 'First', paths: [`${tmp}/u/code/app`, '/nope'] };
+  fs.mkdirSync(`${cfg.data}/_mirror/first`, { recursive: true });
   const [a, b] = await Promise.all([m.ensure(p), m.ensure(p)]);
   assert.deepEqual([a, b], [true, true]);
   const rs = calls.filter(c => c[1] === 'rsync');
   assert.equal(rs.length, 1);
-  assert.ok(rs[0].includes('--chown=root:botsp-merge') && rs[0].includes('--chmod=D750,F640') && rs[0].includes('--delete-excluded') && rs[0].includes('--exclude=.env*'));
+  assert.ok(rs[0].includes('--chown=root:botsp-first') && rs[0].includes('--chmod=D750,F640') && rs[0].includes('--delete-excluded') && rs[0].includes('--exclude=.env*'));
   assert.equal(rs[0].at(-2), `${tmp}/u/code/app/`);
-  assert.equal(rs[0].at(-1), `${cfg.data}/_mirror/merge/app/`);
-  assert.ok(calls.some(c => c[1] === 'groupadd' && c.at(-1) === 'botsp-merge'));
+  assert.equal(rs[0].at(-1), `${cfg.data}/_mirror/first/app/`);
+  assert.ok(calls.some(c => c[1] === 'groupadd' && c.at(-1) === 'botsp-first'));
   assert.equal(logs.length, 1);
   assert.match(logs[0], /\/nope: source is not a directory/); // one bad path does not stop the others
   const n = calls.length;
   t += 1000; await m.ensure(p);
   assert.ok(calls.length > n); // a failed sync is not "fresh"
   logs.length = 0; rsyncCode = 23;
-  assert.equal(await m.ensure({ id: 'app2', name: 'H', paths: [`${tmp}/u/code/app`] }), false); // failed, no old mirror
+  assert.equal(await m.ensure({ id: 'second', name: 'H', paths: [`${tmp}/u/code/app`] }), false); // failed, no old mirror
   assert.match(logs[0], /rsync: boom/);
 });
 
@@ -82,6 +82,6 @@ test('mirror: a successful sync is not repeated within 10 minutes', async () => 
 test('system prompt names the project only when its mirror is mounted', () => {
   const bot = { name: 'x', preset: 'ops', instructions: 'I' };
   assert.ok(!systemPromptFor(bot, 'C').includes('Project'));
-  assert.ok(!systemPromptFor(bot, 'C', { id: 'm', name: 'Merge', mirrored: false }).includes('Project'));
-  assert.match(systemPromptFor(bot, 'C', { id: 'm', name: 'Merge', mirrored: true }), /Project Merge: a read-only copy of its source code is in \.\/project/);
+  assert.ok(!systemPromptFor(bot, 'C', { id: 'm', name: 'First', mirrored: false }).includes('Project'));
+  assert.match(systemPromptFor(bot, 'C', { id: 'm', name: 'First', mirrored: true }), /Project First: a read-only copy of its source code is in \.\/project/);
 });

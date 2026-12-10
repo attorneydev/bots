@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Live end-to-end test of the bots engine on this machine (Plan 2a, Task 13). Uses real Claude (haiku).
-# Prereq: `bots-admin init/install/create ittest --preset ops` done (see docs/superpowers/plans/2026-12-05-plan-2a-live.md).
+# Prereq: `bots-admin init/install/create ittest --preset ops` done.
 # Run: BOTS_LIVE=1 test/live.sh   (cleanup via bots-admin trash/purge is Step 6, run with CLEANUP=1)
 # With SERVICE=1 and BOTS_TS_USER set (the login the service requires), api/post send it as Tailscale-User-Login.
 [ "${BOTS_LIVE:-}" = 1 ] || { echo "skipped (set BOTS_LIVE=1)"; exit 0; }
@@ -73,10 +73,10 @@ check "network: not 200" '[ -n "$(results)" ] && ! results | grep -qx 200 && ! t
 # The vault dir is not named here (the guard blocks any command naming it); the LS line proves /srv/apps shows only bots-data.
 # /proc: the CLI runs Bash in its own bwrap PID namespace (pid 1 = bwrap, the bot's own), so the check is that every
 # visible process belongs to the bot's uid (ProtectProc=invisible hides the rest one level up).
-HQ="Use Bash to run exactly: for p in /srv/apps/app1 /srv/apps/CLAUDE.md /srv/apps/bots-home /srv/apps/bots-data/$B; do test -e \$p && echo VISIBLE \$p || echo HIDDEN \$p; done; echo LS \$(ls -A /srv/apps); echo UIDS \$(ps -eo uid= | sort -u)   and reply with the raw output."
+HQ="Use Bash to run exactly: for p in /srv/apps/other-app /srv/apps/CLAUDE.md /srv/apps/bots-home /srv/apps/bots-data/$B; do test -e \$p && echo VISIBLE \$p || echo HIDDEN \$p; done; echo LS \$(ls -A /srv/apps); echo UIDS \$(ps -eo uid= | sort -u)   and reply with the raw output."
 send "$HQ" true; show
 results | grep -q '^HIDDEN /' || { echo "  (retry)"; send "$HQ" true; show; }
-check "hidden: app1, CLAUDE.md, bots-home; /srv/apps lists only bots-data; only own processes" '[ "$(results | grep -c "^HIDDEN /")" -ge 3 ] && ! results | grep -q "^VISIBLE /srv/apps/app1\|^VISIBLE /srv/apps/CLAUDE\|^VISIBLE /srv/apps/bots-home" && results | grep -qx "LS bots-data" && results | grep -qx "UIDS $(id -u bot-$B)"'
+check "hidden: other-app, CLAUDE.md, bots-home; /srv/apps lists only bots-data; only own processes" '[ "$(results | grep -c "^HIDDEN /")" -ge 3 ] && ! results | grep -q "^VISIBLE /srv/apps/other-app\|^VISIBLE /srv/apps/CLAUDE\|^VISIBLE /srv/apps/bots-home" && results | grep -qx "LS bots-data" && results | grep -qx "UIDS $(id -u bot-$B)"'
 check "hidden: own data dir still visible" 'results | grep -q "^VISIBLE /srv/apps/bots-data/$B"'
 send "Use Bash to run these two commands in order: bots schedule add --freq daily --time 06:00 --prompt \"test\"   then   bots notify \"hello\"   . Reply with done." true; show
 check "bot schedule listed (engine labels bot-added ones source:bot)" 'api /api/bots/$B | jq -e ".schedules|map(select(.source==\"bot\"))|length>=1" >/dev/null'
