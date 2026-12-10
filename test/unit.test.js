@@ -116,3 +116,15 @@ test('runArgv passes --agents except for draft', () => {
   const d = runArgv({ bot: parseBot('b1', { description: 'x', preset: 'draft' }), run: { unit: 'bots-b1-20261205080910-ab12', sessionId: 's', resume: false, files }, cfg });
   assert.ok(!d.includes('--agents'));
 });
+
+test('runArgv mounts the project mirror read-only only for a project bot that has one', () => {
+  const m = { id: 'merge', name: 'Merge', mirrored: true };
+  const run = { unit: 'bots-news-20261205080910-ab12', sessionId: 's', resume: false, files };
+  const a = runArgv({ bot, run, cfg, project: m });
+  assert.ok(a.includes(`BindReadOnlyPaths=${D}/_mirror/merge:${D}/news/project`));
+  assert.ok(a.includes('SupplementaryGroups=botsp-merge'));
+  for (const project of [null, { ...m, mirrored: false }]) {
+    assert.ok(!runArgv({ bot, run, cfg, project }).some(x => x.includes('_mirror') || x.startsWith('SupplementaryGroups')));
+  }
+  assert.ok(!runArgv({ bot: { ...bot, preset: 'sre' }, run, cfg, project: m }).some(x => x.includes('_mirror')));
+});

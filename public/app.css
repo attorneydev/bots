@@ -82,6 +82,12 @@ h1 { font:600 30px/1 var(--head); letter-spacing:-.02em; margin:0; }
 .av { width:48px; height:48px; border-radius:16px; flex:none; display:flex; align-items:center; justify-content:center; font:600 20px var(--head); }
 .av { border:1px solid var(--line); }
 .av.sm { width:40px; height:40px; border-radius:13px; font-size:17px; }
+.phead { margin:14px 0 2px; } .phead:first-child { margin-top:4px; }
+.ptoggle { display:flex; align-items:center; gap:8px; width:100%; min-height:36px; padding:0 10px; border:0; background:transparent; border-radius:12px; color:var(--mut); font:600 13px var(--head); text-align:left; }
+.ptoggle span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ptoggle svg { transition:transform .15s; transform:rotate(90deg); } .ptoggle[aria-expanded=false] svg { transform:none; }
+.pico { width:28px; height:28px; border-radius:8px; flex:none; object-fit:cover; }
+.pico.pav { display:flex; align-items:center; justify-content:center; border:1px solid var(--line); font:600 14px var(--head); }
 .brow .body { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
 .brow .l1 { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
 .name { font:600 16.5px var(--head); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

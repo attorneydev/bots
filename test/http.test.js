@@ -41,6 +41,8 @@ const engine = {
   pausedAll: () => pausedFlag,
   bots: () => [{ name: 'news' }],
   errors: () => [],
+  projects: () => [{ id: 'merge', name: 'Merge', hasIcon: true }],
+  projectIcon: id => (id === 'merge' ? path.join(tmp, 'merge.png') : null),
   notices: () => [],
   bot: n => (n === 'news' ? { bot: { name: 'news' }, schedules: [], runs: [] } : null),
   runView: (b, id) => { const r = store.get(b, id); if (!r) return null; const { unit, ...v } = r; return v; },
@@ -99,6 +101,19 @@ test('state: paused is a boolean', async () => {
   assert.match(j.build, /^[0-9a-z]+$/);
   pausedFlag = false;
   assert.equal((await req('GET', '/api/state')).json().paused, false);
+});
+
+test('project icon: served with cache header; unknown, missing and traversal ids are 404', async () => {
+  fs.writeFileSync(path.join(tmp, 'merge.png'), 'PNG');
+  const r = await req('GET', '/api/projects/merge/icon');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['content-type'], 'image/png');
+  assert.equal(r.headers['cache-control'], 'max-age=3600');
+  assert.equal(r.text, 'PNG');
+  assert.deepEqual((await req('GET', '/api/state')).json().projects, [{ id: 'merge', name: 'Merge', hasIcon: true }]);
+  for (const p of ['other', '..%2F..%2Fsecret.txt', '%2e%2e', 'Merge']) assert.equal((await req('GET', `/api/projects/${p}/icon`)).status, 404, p);
+  fs.rmSync(path.join(tmp, 'merge.png'));
+  assert.equal((await req('GET', '/api/projects/merge/icon')).status, 404);
 });
 
 test('POST CSRF checks', async () => {

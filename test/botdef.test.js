@@ -27,6 +27,12 @@ test('parseBot accepts draft preset and commands, defaults commands to []', () =
   assert.equal(parseBot('news', { description: 'x', commands: Array(20).fill('ab') }).commands.length, 20);
 });
 
+test('parseBot project: optional NAME_RE id', () => {
+  assert.equal(parseBot('news', { description: 'x' }).project, null);
+  assert.equal(parseBot('news', { description: 'x', project: 'merge' }).project, 'merge');
+  for (const project of ['Merge', 'a', '../x', 5, '']) assert.throws(() => parseBot('news', { description: 'x', project }), e => e instanceof BotDefError && e.field === 'project');
+});
+
 test('parseBot rejects', () => {
   const ok = { description: 'x' };
   const bad = [

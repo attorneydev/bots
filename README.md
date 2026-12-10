@@ -55,6 +55,31 @@ bot's instructions. Fields:
 Every normal bot (`ops`) searches the web, reads and writes files and runs commands or code in its own sandbox, with Bash filtered by the guard hook and the `bots` helper (schedules, notifications).
 Edit `bot.json`, then `systemctl kill -s HUP --kill-whom=main bots.service` to reload.
 
+## Projects
+
+Bots can be grouped into projects (the app lists them under a header with the project's icon). The operator writes
+`<BOTS_HOME>/_projects.json`; the web API never writes it. It is reloaded with the bots:
+
+```json
+{ "merge": { "name": "Merge", "icon": "merge.png", "paths": ["/home/operator/projects/merge"] } }
+```
+
+`id` follows the bot name rules; `icon` (optional) is a plain png/jpg/webp file name in `<BOTS_HOME>/_projects/`; `paths`
+(optional) are absolute source directories. A bot joins a project with `"project": "<id>"` in `bot.json` (an unknown id
+counts as no project). A missing or broken file means no projects (a broken one is logged). Icons are served at
+`GET /api/projects/<id>/icon`.
+
+**Code mirror.** Sandboxed bots cannot see `/home`, so a project with `paths` gets a sanitized read-only copy in
+`<BOTS_DATA>/_mirror/<id>/<basename of each path>/`, made by the server through sudo with `rsync` (system group
+`botsp-<id>`, directories `root:botsp-<id>` 750, files 640, files over 2 MB skipped, links that leave the tree dropped).
+Never copied: `.git`, `node_modules`, env files, keys and certificates, `*credentials*`, `secrets/`, build output, databases
+and media (the list is `EXCLUDES` in `lib/projects.js`). A source is refused if it is not an absolute existing directory, is `/`,
+`/home`, the server user's home or a hidden directory in it, or overlaps `BOTS_DATA`, `BOTS_HOME` or `BOTS_SECRETS`. Each path
+that is a git repo also gets a `GIT-LOG.txt` (last 50 commits). The mirror is synced before a run when the last successful sync
+is more than 10 minutes old; a failed sync is logged and the run starts with the old copy (or none). A project bot's run unit
+mounts it at `<BOTS_DATA>/<bot>/project` (`BindReadOnlyPaths=`, plus `SupplementaryGroups=botsp-<id>`) and its system prompt
+says so. `sre` bots run as the operator and get no mirror. A removed path's old copy stays in the mirror until deleted by hand.
+
 ## Web app features
 
 ### Push notifications

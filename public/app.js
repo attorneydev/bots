@@ -50,14 +50,31 @@ function renderList() {
   for (const e of state.errors || []) list.append(el('div', 'banner', e.name + ': ' + e.error));
   for (const n of state.notices || []) list.append(el('div', 'banner warn', n));
   if (!state.bots.length) list.append(el('div', 'empty', 'No bots yet'));
-  for (const b of state.bots) {
-    const row = el('a', 'brow' + (b.name === cur ? ' sel' : '')), body = el('div', 'body'), top = el('div', 'l1');
-    row.href = '#bot=' + enc(b.name); row.onclick = ev => { ev.preventDefault(); openChat(b.name); };
-    top.append(el('span', 'name', b.displayName || b.name), el('span', 'when', short(b.lastRun?.createdAt)));
-    body.append(top, el('div', 'sub', b.description || ''));
-    const st = statusLine(b); if (st) body.append(st);
-    row.append(avatar(b.displayName || b.name), body); list.append(row);
+  const known = new Map((state.projects || []).map(p => [p.id, { p, bots: [] }])), other = [];
+  for (const b of state.bots) (known.get(b.project)?.bots ?? other).push(b);
+  const groups = [...known.values()].filter(g => g.bots.length);
+  if (other.length) groups.push({ p: known.size ? { id: '', name: 'Diğer' } : null, bots: other }); // no header without projects
+  const folded = new Set(JSON.parse(localStorage.getItem('bots.folded') || '[]'));
+  for (const { p, bots } of groups) {
+    if (p) {
+      const h = el('h2', 'phead'), t = el('button', 'ptoggle'), fold = folded.has(p.id);
+      t.setAttribute('aria-expanded', String(!fold));
+      if (p.id) t.append(p.hasIcon ? Object.assign(el('img', 'pico'), { src: '/api/projects/' + enc(p.id) + '/icon', alt: '' }) : avatar(p.name, 'pico pav'));
+      t.append(el('span', null, p.name), icon('chev', 14));
+      t.onclick = () => { fold ? folded.delete(p.id) : folded.add(p.id); localStorage.setItem('bots.folded', JSON.stringify([...folded])); renderList(); };
+      h.append(t); list.append(h);
+      if (fold) continue;
+    }
+    for (const b of bots) listRow(list, b);
   }
+}
+function listRow(list, b) {
+  const row = el('a', 'brow' + (b.name === cur ? ' sel' : '')), body = el('div', 'body'), top = el('div', 'l1');
+  row.href = '#bot=' + enc(b.name); row.onclick = ev => { ev.preventDefault(); openChat(b.name); };
+  top.append(el('span', 'name', b.displayName || b.name), el('span', 'when', short(b.lastRun?.createdAt)));
+  body.append(top, el('div', 'sub', b.description || ''));
+  const st = statusLine(b); if (st) body.append(st);
+  row.append(avatar(b.displayName || b.name), body); list.append(row);
 }
 $('unpause').onclick = async () => { try { await api('/unpause', {}); } catch (e) { alert(e.message); } loadList(); };
 const split = () => matchMedia('(min-width:900px)').matches; // sidebar + chat side by side
