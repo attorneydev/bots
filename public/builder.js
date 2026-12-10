@@ -1,15 +1,12 @@
 // New-bot builder: header button + a card under builder messages that carry a ```bot-draft block.
-import { $, el, api, hooks, nav, icon, schedWhen } from './core.js';
-import { extractDraft } from './draft.js';
+import { $, el, api, hooks, nav, icon, avatar, schedWhen } from './core.js';
+import { extractDraft, stripDraft, proposalView } from './draft.js';
+import { renderMarkdown } from './md.js';
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const MODELS = ['opus', 'sonnet', 'haiku'];
 
 const entryText = e => `${schedWhen(e)} — ${String(e.prompt ?? '')}`;
-const schedText = s => {
-  if (s == null) return 'No schedule (on request only)';
-  try { return s.map(entryText).join('\n') || 'No schedule (on request only)'; } catch { return 'Could not read schedule'; }
-};
 
 const cards = new Map(); // run id -> { card, go, at }: re-attached on every re-render so typed text survives
 
@@ -21,44 +18,99 @@ function field(label, input) {
   return f;
 }
 const pair = (...kids) => { const d = el('div', 'two'); d.append(...kids); return d; };
+const sect = (title, ...kids) => { const s = el('div', 'psec'), h = el('h3', null, title); s.append(h, ...kids); return s; };
 
 function buildCard(d) {
-  const card = el('section', 'draft');
-  card.setAttribute('aria-label', 'Bot draft');
-  const head = el('div', 'head'); head.append(icon('spark', 14), 'BOT DRAFT');
-  const name = el('input'); name.value = String(d.name ?? ''); name.autocapitalize = 'none'; name.spellcheck = false;
-  const desc = el('input'); desc.value = String(d.description ?? '');
-  const model = el('select');
-  for (const v of ['', ...MODELS]) { const o = el('option', null, v ? v[0].toUpperCase() + v.slice(1) : 'default (Opus)'); o.value = v; model.append(o); }
-  model.value = MODELS.includes(d.model) ? d.model : '';
-  const effort = el('select');
-  for (const v of ['', ...EFFORTS]) { const o = el('option', null, v || 'default'); o.value = v; effort.append(o); }
-  effort.value = EFFORTS.includes(d.effort) ? d.effort : '';
-  const tmo = el('input'); tmo.type = 'number'; tmo.min = 1; tmo.max = 120; tmo.value = d.timeoutMin != null ? String(d.timeoutMin) : '';
-  tmo.placeholder = '30 (default)';
-  const instr = el('textarea'); instr.value = String(d.instructions ?? ''); instr.rows = 5;
-  const sched = el('div', 'f'), schedLabel = el('div', 'lbl', 'Schedule');
-  sched.append(schedLabel, el('div', 'ro', schedText(d.schedule)));
-  const err = el('div', 'err-text');
-  const go = el('button', 'pri big', 'Create bot');
-  const done = el('div', 'ok'), toChat = el('button', null, 'Go to chat');
-  done.hidden = true; done.setAttribute('role', 'status'); done.append(icon('check', 18), el('span', null, 'Bot created.'), toChat);
+  const m = { ...d }; // working copy; "Edit" changes it, the read-only view and Approve read it
+  const card = el('section', 'draft prop');
+  card.setAttribute('aria-label', 'New bot proposal');
+  const head = el('div', 'head'), htxt = el('span', null, 'New bot proposal'), open = el('button', 'mini', 'Open chat');
+  open.hidden = true;
+  head.append(icon('shield', 16), htxt, open);
+  const body = el('div', 'pbody');
+  const go = el('button', 'pri big', 'Approve'), editBtn = el('button', null, 'Edit');
+  const err = el('div', 'err-text'); err.setAttribute('role', 'alert');
+  let editing = false;
+
+  const tile = (ic, label, value, mono) => {
+    const t = el('div', 'tile'), l = el('div', 'tl'), v = el('div', mono ? 'tv mono' : 'tv', value);
+    l.append(icon(ic, 14), label); t.append(l, v);
+    return t;
+  };
+
+  function readView() {
+    const v = proposalView(m, nav.projects());
+    const idn = el('div', 'ident'), nm = el('div', 'nm');
+    nm.append(el('div', 'k', 'NEW BOT'), el('div', 'big-name', v.displayName));
+    if (v.description) nm.append(el('div', 'mut', v.description));
+    idn.append(avatar(v.displayName || '?', 'av pav'), nm);
+    let when;
+    if (!Array.isArray(m.schedule) || !m.schedule.length) when = 'On request';
+    else { try { when = m.schedule.map(entryText).join('\n'); } catch { when = 'Could not read schedule'; } }
+    const grid = el('div', 'tiles');
+    grid.append(tile('chip', 'Engine', v.engine), tile('shield', 'Permissions', 'Sandboxed: own user and files, web access'),
+      tile('folder', 'Project', v.project), tile('clock', 'Schedule', when), tile('clock', 'Time limit', v.timeout), tile('tag', 'Name', v.name, true));
+    const kids = [idn, grid];
+    if (v.persona) kids.push(sect('PERSONA', el('p', null, v.persona)));
+    if (v.responsibilities.length) { const ul = el('ul'); for (const r of v.responsibilities) ul.append(el('li', null, r)); kids.push(sect('RESPONSIBILITIES', ul)); }
+    const det = el('details'), sum = el('summary', null, 'Show full instructions'), txt = el('div', 'txt');
+    txt.innerHTML = renderMarkdown(String(m.instructions ?? ''));
+    det.append(sum, txt);
+    kids.push(sect('STARTING FOUNDATION', det));
+    const note = el('div', 'banner warn', 'Approving creates the bot with these instructions as its foundation. Read them first.');
+    const btns = el('div', 'btns'); btns.append(go, editBtn);
+    body.replaceChildren(...kids, note, btns, err);
+  }
+
+  function editView() {
+    const name = el('input'); name.value = String(m.name ?? ''); name.autocapitalize = 'none'; name.spellcheck = false;
+    const dn = el('input'); dn.value = String(m.displayName ?? ''); dn.maxLength = 40;
+    const desc = el('input'); desc.value = String(m.description ?? '');
+    const model = el('select');
+    for (const x of ['', ...MODELS]) { const o = el('option', null, x ? x[0].toUpperCase() + x.slice(1) : 'default (Opus)'); o.value = x; model.append(o); }
+    model.value = MODELS.includes(m.model) ? m.model : '';
+    const effort = el('select');
+    for (const x of ['', ...EFFORTS]) { const o = el('option', null, x || 'default'); o.value = x; effort.append(o); }
+    effort.value = EFFORTS.includes(m.effort) ? m.effort : '';
+    const tmo = el('input'); tmo.type = 'number'; tmo.min = 1; tmo.max = 120; tmo.value = m.timeoutMin != null ? String(m.timeoutMin) : '';
+    tmo.placeholder = '30 (default)';
+    const proj = el('select'), none = el('option', null, 'None'); none.value = ''; proj.append(none);
+    const projs = nav.projects();
+    for (const p of projs) { const o = el('option', null, p.name); o.value = p.id; proj.append(o); }
+    if (m.project && !projs.some(p => p.id === m.project)) { const o = el('option', null, String(m.project)); o.value = m.project; proj.append(o); }
+    proj.value = m.project || '';
+    const instr = el('textarea'); instr.value = String(m.instructions ?? ''); instr.rows = 8;
+    const done = el('button', 'pri big', 'Done');
+    done.onclick = () => {
+      Object.assign(m, { name: name.value.trim(), displayName: dn.value.trim(), description: desc.value.trim(), instructions: instr.value });
+      for (const [k, i] of [['model', model], ['effort', effort], ['project', proj]]) { if (i.value) m[k] = i.value; else delete m[k]; }
+      if (tmo.value.trim()) m.timeoutMin = Number(tmo.value); else delete m.timeoutMin;
+      editing = false; paint(); editBtn.focus();
+    };
+    body.replaceChildren(field('Name (id)', name), field('Display name', dn), field('Description', desc),
+      pair(field('Model', model), field('Effort', effort)), field('Time limit (min)', tmo), field('Project', proj),
+      field('Instructions', instr), done);
+    name.focus();
+  }
+  const paint = () => (editing ? editView() : readView());
+
+  editBtn.onclick = () => { editing = true; paint(); };
   go.onclick = async () => {
     err.textContent = ''; go.disabled = true;
-    const body = { name: name.value.trim(), description: desc.value.trim(), instructions: instr.value };
-    if (model.value) body.model = model.value;
-    if (effort.value) body.effort = effort.value;
-    if (tmo.value.trim()) body.timeoutMin = Number(tmo.value);
-    if (Array.isArray(d.schedule)) body.schedule = d.schedule;
+    const req = { name: String(m.name ?? '').trim(), description: String(m.description ?? '').trim(), instructions: String(m.instructions ?? '') };
+    for (const k of ['displayName', 'project', 'model', 'effort']) if (m[k]) req[k] = m[k];
+    if (m.timeoutMin != null && m.timeoutMin !== '') req.timeoutMin = Number(m.timeoutMin);
+    if (Array.isArray(m.schedule)) req.schedule = m.schedule;
     try {
-      const r = await api('/bots', body);
-      go.textContent = 'Created'; go.hidden = true; done.hidden = false;
-      toChat.onclick = () => nav.openChat(r.name || body.name);
-      nav.openChat(r.name || body.name);
+      const r = await api('/bots', req), id = r.name || req.name;
+      go.textContent = 'Approved'; htxt.textContent = 'Approved'; head.replaceChild(icon('check', 16), head.firstChild);
+      body.hidden = true; open.hidden = false; open.onclick = () => nav.openChat(id);
+      nav.openChat(id);
     } catch (e) { err.textContent = e.message; go.disabled = false; }
   };
-  card.append(head, field('Name', name), field('Description', desc), pair(field('Model', model), field('Effort', effort)),
-    field('Time limit (min)', tmo), sched, field('Instructions', instr), go, done, err);
+  const body_ = body; // `body` is shadowed inside go.onclick
+  card.append(head, body);
+  paint();
   return { card, go };
 }
 
@@ -69,12 +121,21 @@ hooks.botMessage.push((run, b) => {
     if (/```bot-draft/.test(run.resultText ?? '')) b.append(el('div', 'err-text', 'Could not read the draft. Ask the bot to rewrite it.'));
     return;
   }
+  const txt = b.querySelector('.bubble .txt'); // the card replaces the raw block
+  if (txt) { const t = stripDraft(run.resultText); txt.innerHTML = renderMarkdown(t); if (!t) txt.closest('.bubble').hidden = true; }
   if (!cards.has(run.id)) cards.set(run.id, { ...buildCard(d), at: run.createdAt + '\0' + run.id });
   const mine = cards.get(run.id);
   b.append(mine.card);
-  // only the newest draft stays usable; an older card would create an outdated bot
+  // only the newest proposal stays usable; an older card would create an outdated bot
   const newest = [...cards.values()].reduce((a, c) => (c.at > a.at ? c : a));
-  for (const c of cards.values()) if (c !== newest && c.go.textContent !== 'Created') c.go.disabled = true;
+  for (const c of cards.values()) {
+    if (c.go.textContent === 'Approved') continue;
+    const old = c !== newest;
+    c.go.disabled = old;
+    const note = c.card.querySelector('.sup');
+    if (old && !note) c.go.after(Object.assign(el('div', 'mut sup', 'Superseded by a newer proposal')));
+    else if (!old && note) note.remove();
+  }
 });
 
 const newBot = () => { nav.openChat('builder'); $('newses').checked = true; };

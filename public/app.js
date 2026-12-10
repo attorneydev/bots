@@ -270,6 +270,7 @@ function openChat(name) {
   clearInterval(chatTimer); chatTimer = setInterval(() => { if (cur && !es && !document.hidden) loadChat(); }, 10000);
 }
 nav.openChat = openChat;
+nav.projects = () => state?.projects || [];
 $('back').onclick = () => { cur = null; closeStream(); clearInterval(chatTimer); $('chat').classList.remove('open'); loadList(); };
 
 // ---- attachments: uploaded at once into the bot's read-only upload dir; the message names their paths

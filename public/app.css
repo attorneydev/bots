@@ -304,3 +304,22 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .steps .step { font-size:13px; color:var(--mut); }
 .steps .step.err { color:var(--dng-fg); }
 .toolchip[aria-expanded="true"] svg:last-child { transform:rotate(90deg); }
+/* builder proposal card */
+.draft.prop .head button { margin-left:auto; }
+.draft .pbody { display:flex; flex-direction:column; gap:12px; }
+.draft .ident { display:flex; align-items:center; gap:12px; min-width:0; }
+.draft .ident .av { width:48px; height:48px; flex:none; border-radius:14px; display:flex; align-items:center; justify-content:center; font:600 18px var(--head); }
+.draft .nm { min-width:0; } .draft .nm .k { font-size:11px; font-weight:600; letter-spacing:.08em; color:var(--faint); }
+.draft .big-name { font:600 22px/1.2 var(--head); overflow-wrap:anywhere; }
+.draft .mut { color:var(--mut); font-size:13.5px; overflow-wrap:anywhere; }
+.draft .tiles { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
+@media (max-width:360px) { .draft .tiles { grid-template-columns:1fr; } }
+.draft .tile { background:var(--field); border:1px solid var(--line); border-radius:12px; padding:10px 12px; min-width:0; }
+.draft .tl { display:flex; align-items:center; gap:6px; font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); }
+.draft .tv { margin-top:4px; font-size:13.5px; white-space:pre-wrap; overflow-wrap:anywhere; } .draft .tv.mono { font-family:ui-monospace, monospace; }
+.draft .psec h3 { margin:0 0 6px; font-size:11px; font-weight:600; letter-spacing:.08em; color:var(--faint); }
+.draft .psec p { margin:0; font-size:14px; line-height:1.45; } .draft .psec ul { margin:0; padding-left:20px; font-size:14px; line-height:1.5; }
+.draft summary { cursor:pointer; min-height:36px; display:flex; align-items:center; color:var(--acc-t); font-size:13.5px; }
+.draft details .txt { padding-top:6px; font-size:13.5px; }
+.draft .banner.warn { background:var(--warn-bg); border-color:var(--warn-line); color:var(--warn-fg); margin:0; }
+.draft .btns { display:flex; gap:8px; } .draft .btns .pri { flex:1; }

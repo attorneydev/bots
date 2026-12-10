@@ -169,8 +169,8 @@ for the builder only). `init` is safe to re-run: it rewrites the builder's `bot.
 `templates/builder/` every time (change the templates, not the copies), completes a half-made builder, and restores a
 builder that is in the trash instead of creating a second one. An existing install runs `init` once to get it. `deploy/ship.sh` does not run `bots-admin init`, so a change to `templates/builder/` reaches production only when `init` is run by hand. Menu,
 the "New bot" button, opens its chat: it asks for the name, the purpose and the details, then replies with a summary and a draft.
-The app turns the draft into a card where you can edit name, description, model, effort, timeout and
-instructions, and "Create bot" creates the bot. The builder never creates anything itself and explains `ops` before
+The app turns the draft into a "New bot proposal" card (identity, engine, schedule, persona, responsibilities, instructions); "Edit" changes name, description, model, effort, timeout, project and
+instructions, and "Approve" creates the bot. The builder never creates anything itself and explains `ops` before
 suggesting it.
 
 **Trash.** Menu, "Delete bots": deleting moves a bot to the trash (its user and definition are kept aside, `builder`
