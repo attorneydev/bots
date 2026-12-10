@@ -9,7 +9,8 @@ DATA="${BOTS_DATA:-/srv/apps/bots-data}"
 DEST="${BOTS_BACKUP_DIR:-/srv/backup/bots}"
 RE='^[a-z][a-z0-9-]{0,22}[a-z0-9]$'   # lib/config.js NAME_RE ile aynı
 SECRETS="${BOTS_SECRETS:-/srv/apps/bots-secrets}"
-BAD="^${SECRETS#/}(/|\$)|^${DATA#/}/[^/]+/(claude|chrome)/|^${DATA#/}/_server/push/"
+# a bot's dot dirs (tool logins: gh, gcloud, anthropic...) may hold tokens
+BAD="^${SECRETS#/}(/|\$)|^${DATA#/}/[^/]+/(claude|chrome)/|^${DATA#/}/_server/push/|^${DATA#/}/[^/]+/\.[^/]+/"
 
 mkdir -p "$DEST/daily"
 paths=("${HOME_DIR#/}")
@@ -24,7 +25,7 @@ for p in "$DATA/_server" "$DATA/_tools"; do
 done
 D="${DATA#/}"
 excl=(--no-wildcards-match-slash
-  "--exclude=$D/*/claude" "--exclude=$D/*/chrome" "--exclude=$D/*/project" "--exclude=$D/_server/push"
+  "--exclude=$D/*/claude" "--exclude=$D/*/chrome" "--exclude=$D/*/project" "--exclude=$D/_server/push" "--exclude=$D/*/.*"
   --exclude=node_modules --exclude=venv --exclude=.venv --exclude=__pycache__ --exclude=.cache --exclude=.npm)
 
 out="$DEST/daily/$(date -u +%F).tar.gz"
