@@ -104,7 +104,8 @@ async function checkUpdate() {
 checkUpdate();
 
 // ---- events (shared by live stream and run detail)
-function addEvent(box, e) {
+function addEvent(box, e, chat = false) {
+  if (chat && (e.type === 'tool' || e.type === 'tool_result')) return; // commands and their output only in the run detail
   if (e.type === 'text') {
     let t = box.lastElementChild;
     if (!t || !t.classList.contains('txt')) { t = el('div', 'txt'); t.raw = ''; box.append(t); }
@@ -122,7 +123,7 @@ function stream(run, box) {
   es.onmessage = m => {
     try {
       const sc = $('msgs'), end = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80; // follow only a reader who is at the end
-      addEvent(box, JSON.parse(m.data));
+      addEvent(box, JSON.parse(m.data), true);
       if (end) sc.scrollTop = sc.scrollHeight;
     } catch { /* ignore bad frame */ }
   };
@@ -142,10 +143,10 @@ function toolChip(run) {
   return b;
 }
 
-// Small muted line under a bot bubble: time, status, cost, reply button.
+// Small muted line under a bot bubble: time, status, reply button.
 function under(run) {
   const m = el('div', 'under');
-  m.append(el('span', null, clock(run.endedAt || run.createdAt) + ' · ' + (STATUS[run.status] || run.status) + (run.costUsd != null ? ' · $' + run.costUsd.toFixed(3) : '')));
+  m.append(el('span', null, clock(run.endedAt || run.createdAt) + ' · ' + (STATUS[run.status] || run.status)));
   const r = el('button', 'mini', 'Reply'); r.onclick = () => { replyTo = run.id; showChip(); $('text').focus(); };
   m.append(r);
   return m;
