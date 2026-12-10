@@ -257,8 +257,27 @@ function renderChat(d) {
 }
 
 // Auto-growing composer: one line up to about six (the cap lives in CSS max-height).
-function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
+function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
 $('text').addEventListener('input', grow);
+
+// Dictation with the platform's own recognizer (Safari: Apple's speech service); the button stays hidden where there is none.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+if (SR) {
+  const mic = $('mic');
+  mic.hidden = false;
+  mic.onclick = () => {
+    if (rec) return rec.stop();
+    const t = $('text'), base = t.value.trim() ? t.value.replace(/\s*$/, ' ') : '';
+    rec = new SR();
+    rec.lang = navigator.language; rec.interimResults = true; rec.continuous = true;
+    rec.onresult = e => { t.value = base + [...e.results].map(r => r[0].transcript).join(''); grow(); };
+    rec.onerror = e => { if (!['aborted', 'no-speech'].includes(e.error)) $('cerr').textContent = 'Dictation: ' + e.error; };
+    rec.onend = () => { rec = null; mic.classList.remove('rec'); mic.setAttribute('aria-pressed', 'false'); };
+    mic.classList.add('rec'); mic.setAttribute('aria-pressed', 'true');
+    try { rec.start(); } catch (err) { rec.onend(); $('cerr').textContent = 'Dictation: ' + err.message; }
+  };
+}
 
 function openChat(name) {
   for (const s of document.querySelectorAll('.sheet.open')) if (s.id !== 'chat') s.classList.remove('open');
@@ -313,6 +332,7 @@ async function addFiles(picked) {
 };
 
 $('send').onclick = async () => {
+  if (rec) { rec.onresult = null; rec.stop(); } // late results must not refill the cleared box
   if (files.some(f => !f.path)) { $('cerr').textContent = 'Still uploading…'; return; }
   let text = $('text').value.trim();
   if (files.length) text = (text ? text + '\n\n' : '') + 'Attached (read with the Read tool; deleted after 7 days, copy what you need to keep):\n' + files.map(f => `- ${f.path}`).join('\n');

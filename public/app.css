@@ -168,7 +168,7 @@ button.menu-item svg { color:var(--faint); }
 .bubble.bot table, .txt table { display:block; max-width:100%; overflow-x:auto; border-collapse:collapse; font-size:14px; margin:0 0 8px; }
 .bubble.bot th, .bubble.bot td, .txt th, .txt td { border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; overflow-wrap:normal; word-break:normal; min-width:6em; max-width:16em; }
 .bubble.bot a, .txt a { color:var(--acc-t); }
-.composer { padding:6px 12px 14px; background:var(--bg); display:flex; flex-direction:column; gap:4px; }
+.composer { padding:4px 10px 10px; background:var(--bg); display:flex; flex-direction:column; gap:4px; }
 .opts { display:flex; align-items:center; gap:8px; }
 .opts .hint { flex:1; min-width:0; }
 .toggle { position:relative; display:flex; align-items:center; min-height:44px; margin:0; cursor:pointer; }
@@ -177,8 +177,14 @@ button.menu-item svg { color:var(--faint); }
 .toggle input:checked + span { background:var(--acc-bg); border-color:var(--acc-t); color:var(--fg); }
 .toggle input:focus-visible + span { outline:2px solid var(--acc-t); outline-offset:2px; }
 #chip { align-self:flex-start; color:var(--acc-t); }
-.send { display:flex; align-items:flex-end; gap:8px; }
-.send textarea { flex:1; min-width:0; min-height:48px; max-height:144px; padding:12px 18px; border-radius:24px; background:var(--surface); line-height:1.4; resize:none; overflow-y:auto; }
+.send { display:flex; align-items:center; gap:6px; }
+.send .round { width:40px; height:40px; min-height:40px; }
+/* 15px stays unzoomed on iOS only because the viewport has maximum-scale=1 */
+.send textarea { flex:1; min-width:0; min-height:40px; max-height:160px; padding:9px 14px; border:0; border-radius:20px; background:var(--surface); font-size:15px; line-height:1.35; resize:none; overflow-y:auto; }
+.send textarea:focus-visible { outline:none; }
+#mic.rec { background:var(--dng-bg); color:var(--dng-fg); }
+/* keyboard up: the home indicator is hidden, so no safe-area gap between composer and keyboard */
+#chat:has(#text:focus) { padding-bottom:0; }
 
 /* builder draft card */
 .draft { align-self:stretch; width:100%; margin-top:6px; padding:14px; border-radius:20px; background:var(--surface); border:1px solid var(--seg); display:flex; flex-direction:column; gap:8px; }

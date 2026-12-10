@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -35,6 +35,7 @@
       <button class="round ghost" id="attach" aria-label="Attach a photo or file" data-icon="clip"></button>
       <input type="file" id="fileinput" multiple hidden>
       <textarea id="text" rows="1" maxlength="20000" placeholder="Write a message…" aria-label="Message"></textarea>
+      <button class="round ghost" id="mic" aria-label="Dictate" aria-pressed="false" data-icon="mic" hidden></button>
       <button class="round danger" id="stop" aria-label="Stop" data-icon="stop" data-size="16" hidden></button>
       <button class="round pri" id="send" aria-label="Send" data-icon="send"></button>
     </div>
