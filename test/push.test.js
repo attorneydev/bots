@@ -12,9 +12,9 @@ const mkSub = (ep = 'https://fcm.googleapis.com/fcm/send/abc') => {
   return { endpoint: ep, keys: { p256dh: b64u(e.getPublicKey()), auth: b64u(randomBytes(16)) } };
 };
 
-function setup({ tsUser = 'o@example.com', statuses = [], serverDir = fs.mkdtempSync(path.join(os.tmpdir(), 'push-')), hook, runs = {} } = {}) {
+function setup({ tsUser = 'o@example.com', statuses = [], serverDir = fs.mkdtempSync(path.join(os.tmpdir(), 'push-')), hook, runs = {}, defs = {} } = {}) {
   const handlers = { notify: [], finish: [] };
-  const engine = { on: (ev, fn) => handlers[ev].push(fn), runView: (b, id) => runs[id] };
+  const engine = { on: (ev, fn) => handlers[ev].push(fn), runView: (b, id) => runs[id], botDef: b => defs[b] };
   const calls = [];
   let t = 1_000_000;
   const fetch = async (url, opts) => {
@@ -129,6 +129,16 @@ test('test route sends to every subscription', async () => {
   assert.equal((await s.call('POST', ['push', 'test'])).code, 200);
   await s.f.flush();
   assert.equal(s.calls.length, 1);
+});
+
+test('ping is one line: New message from <displayName or name>, empty body, click-through url', async () => {
+  const s = setup({ defs: { named: { displayName: 'Nice Bot' } } });
+  await s.call('POST', ['push', 'subscribe'], mkSub());
+  for (const [bot, name] of [['named', 'Nice Bot'], ['plain', 'plain']]) {
+    s.fire('notify', { bot, text: 'secret text', at: 'z' });
+    const o = JSON.parse(s.read('outbox.jsonl').trim().split('\n').pop());
+    assert.deepEqual(JSON.parse(o.body), { title: `New message from ${name}`, body: '', url: `/#bot=${bot}` });
+  }
 });
 
 test('payload content, 300-char cut and worst-case size', () => {
