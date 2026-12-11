@@ -276,21 +276,32 @@ function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height =
 $('text').addEventListener('input', grow);
 
 // Dictation with the platform's own recognizer (Safari: Apple's speech service); the button stays hidden where there is none.
+// iOS can start a session that never delivers anything (often right after the permission prompt), so a silence watchdog
+// ends it, and a second tap always resets the button at once instead of waiting for the recognizer.
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null;
+let rec = null, micTimer = null;
+function stopDictation() {
+  const r = rec;
+  rec = null; clearTimeout(micTimer);
+  $('mic').classList.remove('rec'); $('mic').setAttribute('aria-pressed', 'false');
+  if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch { /* already ended */ } }
+}
 if (SR) {
   const mic = $('mic');
   mic.hidden = false;
   mic.onclick = () => {
-    if (rec) return rec.stop();
+    if (rec) return stopDictation();
     const t = $('text'), base = t.value.trim() ? t.value.replace(/\s*$/, ' ') : '';
-    rec = new SR();
-    rec.lang = navigator.language; rec.interimResults = true; rec.continuous = true;
-    rec.onresult = e => { t.value = base + [...e.results].map(r => r[0].transcript).join(''); grow(); };
-    rec.onerror = e => { if (!['aborted', 'no-speech'].includes(e.error)) $('cerr').textContent = 'Dictation: ' + e.error; };
-    rec.onend = () => { rec = null; mic.classList.remove('rec'); mic.setAttribute('aria-pressed', 'false'); };
+    const r = rec = new SR();
+    const watch = () => { clearTimeout(micTimer); micTimer = setTimeout(() => { if (rec === r) { stopDictation(); $('cerr').textContent = 'Dictation stopped (nothing heard). Tap the mic again, or use the keyboard mic.'; } }, 8000); };
+    r.lang = navigator.language; r.interimResults = true; r.continuous = false; // continuous sessions stall on iOS
+    r.onresult = e => { watch(); t.value = base + [...e.results].map(x => x[0].transcript).join(''); grow(); };
+    r.onerror = e => { if (!['aborted', 'no-speech'].includes(e.error)) $('cerr').textContent = 'Dictation: ' + e.error; };
+    r.onend = () => { if (rec === r) { rec = null; stopDictation(); } };
+    $('cerr').textContent = '';
     mic.classList.add('rec'); mic.setAttribute('aria-pressed', 'true');
-    try { rec.start(); } catch (err) { rec.onend(); $('cerr').textContent = 'Dictation: ' + err.message; }
+    watch();
+    try { r.start(); } catch (err) { stopDictation(); $('cerr').textContent = 'Dictation: ' + err.message; }
   };
 }
 
@@ -347,7 +358,7 @@ async function addFiles(picked) {
 };
 
 $('send').onclick = async () => {
-  if (rec) { rec.onresult = null; rec.stop(); } // late results must not refill the cleared box
+  stopDictation(); // late results must not refill the cleared box
   if (files.some(f => !f.path)) { $('cerr').textContent = 'Still uploading…'; return; }
   let text = $('text').value.trim();
   if (files.length) text = (text ? text + '\n\n' : '') + 'Attached (read with the Read tool; deleted after 7 days, copy what you need to keep):\n' + files.map(f => `- ${f.path}`).join('\n');

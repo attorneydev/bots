@@ -8,7 +8,7 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
 :root {
-  --bg:#000000; --surface:#0D0D0D; --bubble:#121212; --field:#0A0A0A;
+  --bg:#000000; --surface:#0D0D0D; --bubble:#2A2A2A; --mine:#1E1E1E; --field:#0A0A0A;
   --line:#262626; --line2:#1F1F1F; --line3:#171717;
   --fg:#F5F5F5; --mut:#A3A3A3; --faint:#8A8A8A;
   --acc:#F5F5F5; --on:#000000; --acc-t:#D4D4D4; --acc-bg:#1A1A1A; --seg:#262626; --violet:#D4D4D4;
@@ -150,13 +150,13 @@ button.menu-item svg { color:var(--faint); }
 .day { align-self:center; margin:4px 0 6px; padding:4px 12px; border-radius:999px; background:var(--surface); color:var(--mut); font-size:12px; font-weight:500; }
 .turn.me { align-items:flex-end; margin-top:8px; }
 .bubble { padding:10px 14px; border-radius:20px 20px 6px 20px; font-size:14px; line-height:1.45; max-width:86%; overflow-wrap:anywhere; white-space:pre-wrap; min-width:0;
-          background:var(--acc); color:var(--on); }
-.bubble.bot { background:var(--bubble); border:1px solid var(--line2); color:var(--fg); border-radius:20px 20px 20px 6px; line-height:1.5; max-width:94%; white-space:normal; padding:10px 12px; }
+          background:var(--mine); color:var(--fg); } /* own messages: dark grey; bot replies a shade lighter (--bubble) */
+.bubble.bot { background:var(--bubble); color:var(--fg); border-radius:20px 20px 20px 6px; line-height:1.5; max-width:94%; white-space:normal; padding:10px 12px; }
 .bubble.live:empty { display:none; }
 .under { font-size:11.5px; color:var(--faint); padding:0 4px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .toolchip { position:relative; height:30px; min-height:30px; padding:0 10px 0 10px; gap:7px; font-size:12.5px; color:var(--mut); background:transparent; border-color:var(--line); }
 .toolchip::after { content:""; position:absolute; inset:-7px 0; }
-.typing { display:flex; align-items:center; gap:5px; height:40px; padding:0 16px; border-radius:20px 20px 20px 6px; background:var(--bubble); border:1px solid var(--line2); }
+.typing { display:flex; align-items:center; gap:5px; height:40px; padding:0 16px; border-radius:20px 20px 20px 6px; background:var(--bubble); }
 .typing i { width:7px; height:7px; border-radius:50%; background:var(--mut); animation:dot 1.2s infinite; }
 .typing i:nth-child(2) { animation-delay:.15s; } .typing i:nth-child(3) { animation-delay:.3s; }
 .bubble.bot > :first-child, .txt > :first-child { margin-top:0; } .bubble.bot > :last-child, .txt > :last-child { margin-bottom:0; }
@@ -167,6 +167,8 @@ button.menu-item svg { color:var(--faint); }
 .bubble.bot pre, .txt pre { margin:0 0 8px; white-space:pre; overflow-x:auto; background:var(--field); border-color:var(--line2); max-width:100%; }
 .bubble.bot pre code, .txt pre code { background:none; padding:0; }
 .bubble.bot table, .txt table { display:block; max-width:100%; overflow-x:auto; border-collapse:collapse; font-size:13px; margin:0 0 8px; }
+/* table lines must show on the lighter bot bubble */
+.bubble.bot th, .bubble.bot td { border-color:#4F4F4F; }
 .bubble.bot th, .bubble.bot td, .txt th, .txt td { border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; overflow-wrap:normal; word-break:normal; min-width:6em; max-width:16em; }
 .bubble.bot a, .txt a { color:var(--acc-t); }
 .composer { padding:4px 10px 10px; background:var(--bg); display:flex; flex-direction:column; gap:4px; }
