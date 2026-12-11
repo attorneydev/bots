@@ -107,6 +107,7 @@ export const hooks = { botMessage: [], renamed: [] };
 export const nav = { openChat: () => {}, projects: () => [], botExists: () => false }; // projects(): [{id, name}] from the last /state
 
 // Wide screens show sheets as a panel over a dimmed backdrop (app.css): a tap on the backdrop or Escape closes the top one.
-const panels = () => matchMedia('(min-width:760px)').matches;
+// Breakpoints must match app.css: panels = min-width 744px, split view = min-width 744px and min-height 600px.
+const panels = () => matchMedia('(min-width:744px)').matches;
 document.addEventListener('click', e => { if (panels() && e.target.classList?.contains('sheet') && e.target.id !== 'chat') e.target.classList.remove('open'); });
 document.addEventListener('keydown', ({ key }) => { if (key === 'Escape' && panels()) [...document.querySelectorAll('.sheet.open:not(#chat)')].pop()?.classList.remove('open'); });

@@ -288,8 +288,8 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .files .fname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:220px; }
 .files .icon-btn { width:32px; height:32px; min-height:32px; }
 
-/* iPad portrait and up (>=760px): the other sheets become a dimmed right-side panel */
-@media (min-width:760px) {
+/* iPad mini portrait and up (>=744px): the other sheets become a dimmed right-side panel */
+@media (min-width:744px) {
   .sheet:not(#chat) { background:rgba(0,0,0,.72); }
   .sheet.open:not(#chat) { display:flex; flex-direction:column; align-items:flex-end; }
   .sheet:not(#chat) > * { margin:0; max-width:560px; background:var(--bg); border-left:1px solid var(--line3); }
@@ -297,9 +297,9 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
   .brow { cursor:pointer; }
 }
 
-/* desktop / iPad landscape (>=900px): bot list is a sidebar, the open chat fills the right pane */
-@media (min-width:900px) {
-  :root { --side:360px; }
+/* tablets (portrait too) and desktop (>=744px wide, >=600px tall; phones in landscape stay single-column): bot list is a sidebar, the open chat fills the right pane */
+@media (min-width:744px) and (min-height:600px) {
+  :root { --side:clamp(340px, 40vw, 360px); }
   body { width:var(--side); }
   body::before { content:""; position:fixed; left:0; top:0; bottom:0; width:var(--side); border-right:1px solid var(--line3); z-index:0; pointer-events:none; }
   .top, #pausedbar, #list { max-width:none; margin:0; position:relative; }
@@ -370,7 +370,7 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 @keyframes micbusy { from { opacity:1; } to { opacity:.35; } }
 
 /* phones: an open sheet hides the home list, so nothing shows through around the composer when iOS moves the page for the keyboard */
-@media (max-width:759px) { body:has(> .sheet.open) > :is(.top, #pausedbar, #list, .fab) { display:none; } }
+@media (max-width:743px) { body:has(> .sheet.open) > :is(.top, #pausedbar, #list, .fab) { display:none; } }
 
 /* swipe-to-reply on touch screens replaces the Reply button */
 .turn { transition:transform .18s ease-out; }

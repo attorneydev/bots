@@ -98,7 +98,7 @@ function listRow(list, b) {
   row.append(avatar(b.displayName || b.name), body); list.append(row);
 }
 $('unpause').onclick = async () => { try { await api('/unpause', {}); } catch (e) { alert(e.message); } loadList(); };
-const split = () => matchMedia('(min-width:900px)').matches; // sidebar + chat side by side
+const split = () => matchMedia('(min-width:744px) and (min-height:600px)').matches; // sidebar + chat side by side; keep in sync with app.css
 setInterval(() => { if ((!cur || split()) && !document.hidden) loadList(); }, 10000);
 // Presence for push: tells the server which chat this screen shows, so that bot does not push. Expires server-side after 45 s.
 const pid = Math.random().toString(36).slice(2) + Date.now().toString(36);
