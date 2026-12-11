@@ -426,6 +426,8 @@ async function addFiles(picked) {
   }
 };
 
+// Enter sends, Shift+Enter = newline (also on phones); keyCode 229 = IME/autocorrect composition
+$('text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!$('send').disabled) $('send').click(); } });
 $('send').addEventListener('pointerdown', e => e.preventDefault()); // keep focus in the textarea: the keyboard stays open and the tap is not lost to the layout shift
 $('send').onclick = async () => {
   if (dict.state() !== 'idle') { $('cerr').textContent = 'Dictation is still running: tap the mic to finish it first.'; return; }
