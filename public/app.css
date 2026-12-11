@@ -334,3 +334,6 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .draft .btns { display:flex; gap:8px; } .draft .btns .pri { flex:1; }
 #mic.busy { animation:micbusy 1s ease-in-out infinite alternate; }
 @keyframes micbusy { from { opacity:1; } to { opacity:.35; } }
+
+/* phones: an open sheet hides the home list, so nothing shows through around the composer when iOS moves the page for the keyboard */
+@media (max-width:759px) { body:has(> .sheet.open) > :is(.top, #pausedbar, #list, .fab) { display:none; } }
