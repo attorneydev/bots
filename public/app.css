@@ -331,14 +331,14 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .subs { display:flex; flex-direction:column; gap:6px; margin:0 0 8px; }
 .stepswrap { max-width:100%; }
 .stepswrap > .subs { margin:6px 0 4px; width:460px; max-width:100%; }
-.sub { background:var(--mine); border:1px solid var(--line); border-radius:12px; padding:7px 10px; min-width:0; }
+.subcard { background:var(--mine); border:1px solid var(--line); border-radius:12px; padding:7px 10px; min-width:0; }
 .subh { display:flex; align-items:center; gap:7px; font-size:13px; min-width:0; }
 .subh b { font-weight:600; flex:none; }
 .subd { color:var(--mut); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .subtime { flex:none; font-size:12px; color:var(--faint); font-variant-numeric:tabular-nums; }
 .subl { font-size:12px; color:var(--faint); margin:2px 0 0 20px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .substate { flex:none; width:13px; height:13px; }
-.sub.done .substate { color:var(--ok-fg); } .sub.failed .substate { color:var(--dng-fg); transform:rotate(45deg); } .sub.failed .subl { color:var(--dng-fg); }
+.subcard.done .substate { color:var(--ok-fg); } .subcard.failed .substate { color:var(--dng-fg); transform:rotate(45deg); } .subcard.failed .subl { color:var(--dng-fg); }
 .subspin { box-sizing:border-box; border:2px solid var(--line); border-top-color:var(--fg); border-radius:50%; animation:subspin .8s linear infinite; }
 @keyframes subspin { to { transform:rotate(360deg); } }
 /* builder proposal card */

@@ -136,7 +136,7 @@ function addEvent(box, e, chat = false) {
 // Sub-agents: one small card each (status, current step, step count, time). The live bubble keeps them first; a finished reply folds them into one row.
 const clockText = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : s + ' s'; };
 function subCard(a) {
-  const c = el('div', 'sub ' + a.status), state = a.status === 'running' ? el('i', 'subspin') : icon(a.status === 'done' ? 'check' : 'plus', 13);
+  const c = el('div', 'subcard ' + a.status), state = a.status === 'running' ? el('i', 'subspin') : icon(a.status === 'done' ? 'check' : 'plus', 13);
   state.classList.add('substate');
   const head = el('div', 'subh'), time = el('span', 'subtime'), line = el('div', 'subl');
   head.append(state, el('b', null, a.type || 'agent'), el('span', 'subd', a.description || ''), time);
