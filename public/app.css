@@ -156,8 +156,8 @@ button.menu-item svg { color:var(--faint); }
 .under { font-size:11.5px; color:var(--faint); padding:0 4px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .toolchip { position:relative; height:30px; min-height:30px; padding:0 10px 0 10px; gap:7px; font-size:12.5px; color:var(--mut); background:transparent; border-color:var(--line); }
 .toolchip::after { content:""; position:absolute; inset:-7px 0; }
-.typing { display:flex; align-items:center; gap:5px; height:40px; padding:0 16px; border-radius:20px 20px 20px 6px; background:var(--bubble); }
-.typing i { width:7px; height:7px; border-radius:50%; background:var(--mut); animation:dot 1.2s infinite; }
+.typing { display:flex; align-items:center; gap:3px; height:27px; padding:0 11px; border-radius:14px 14px 14px 4px; background:var(--bubble); }
+.typing i { width:5px; height:5px; border-radius:50%; background:var(--mut); animation:dot 1.2s infinite; }
 .typing i:nth-child(2) { animation-delay:.15s; } .typing i:nth-child(3) { animation-delay:.3s; }
 .bubble.bot > :first-child, .txt > :first-child { margin-top:0; } .bubble.bot > :last-child, .txt > :last-child { margin-bottom:0; }
 .bubble.bot p, .txt p { margin:0 0 8px; }
