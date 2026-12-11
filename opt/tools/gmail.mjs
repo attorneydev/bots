@@ -261,15 +261,19 @@ async function list(imap, { max, unreadOnly }) {
   return { total: imap.exists, unread: unseen.length, messages };
 }
 
+// Moves to the mailbox with the given SPECIAL-USE attribute (names are localized).
+async function move(imap, set, use) {
+  const box = (await imap.cmd('LIST "" "*"')).find(t => t[1] === 'LIST' && Array.isArray(t[2]) && t[2].some(a => a.toLowerCase() === `\\${use}`.toLowerCase()));
+  if (!box) throw new Error(`no ${use} mailbox found`);
+  await imap.cmd(`UID MOVE ${set} ${q(String(box[box.length - 1]))}`);
+}
+
 async function act(imap, cmd, uids) {
   const set = uids.join(',');
-  if (cmd === 'trash') {
-    const trash = (await imap.cmd('LIST "" "*"')).find(t => t[1] === 'LIST' && Array.isArray(t[2]) && t[2].some(a => /^\\Trash$/i.test(a)));
-    if (!trash) throw new Error('no Trash mailbox found');
-    await imap.cmd(`UID MOVE ${set} ${q(String(trash[trash.length - 1]))}`);
-  } else if (cmd === 'archive') {
+  if (cmd === 'trash') await move(imap, set, 'Trash');
+  else if (cmd === 'archive') {
     await imap.cmd(`UID STORE ${set} +FLAGS.SILENT (\\Seen)`);
-    await imap.cmd(`UID STORE ${set} -X-GM-LABELS (\\Inbox)`);
+    await move(imap, set, 'All'); // Gmail ignores removing the selected mailbox's \Inbox label; moving to All Mail is the documented archive
   } else await imap.cmd(`UID STORE ${set} +FLAGS.SILENT (${cmd === 'important' ? '\\Seen \\Flagged' : '\\Seen'})`);
   return { ok: true, count: uids.length };
 }

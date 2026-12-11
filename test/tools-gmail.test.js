@@ -66,7 +66,7 @@ const BS = {
 const PART = { 11: 'Caf=C3=A9 plain', 12: Buffer.from('<p>Hello <b>html</b></p>').toString('base64'), 13: 'Please call me' };
 const FLAGS = { 11: '\\Seen', 12: '', 13: '\\Flagged' };
 
-function fakeServer() {
+function fakeServer({ all = true } = {}) {
   const log = [];
   const socks = new Set();
   const server = net.createServer(sock => {
@@ -94,7 +94,7 @@ function fakeServer() {
           ok(out);
         } else if ((m = /^UID FETCH (\d+) \(UID BODY\.PEEK\[([\d.]+)\]<0\.2000>\)$/.exec(rest))) {
           ok(`* 1 FETCH (UID ${m[1]} BODY[${m[2]}]<0> ${lit(PART[m[1]])})\r\n`);
-        } else if (rest === 'LIST "" "*"') ok('* LIST (\\HasNoChildren) "/" "INBOX"\r\n* LIST (\\HasNoChildren \\Trash) "/" "[Gmail]/&ANc-p Kutusu"\r\n');
+        } else if (rest === 'LIST "" "*"') ok('* LIST (\\HasNoChildren) "/" "INBOX"\r\n* LIST (\\HasNoChildren \\Trash) "/" "[Gmail]/&ANc-p Kutusu"\r\n' + (all ? '* LIST (\\HasNoChildren \\All) "/" "[Gmail]/T&APw-m Postalar"\r\n' : ''));
         else if (/^UID (MOVE|STORE) /.test(rest)) ok();
         else if (/^LOGOUT/.test(rest)) sock.end();
         else sock.write(`${tag} BAD what\r\n`);
@@ -127,7 +127,8 @@ test('end to end: list, actions, login failure, nothing sensitive leaked', async
     assert.deepEqual(JSON.parse((await run(['trash'], env, { stdin: '12, 13\n' })).stdout), { ok: true, count: 2 });
     assert.ok(s.log.includes('UID MOVE 12,13 "[Gmail]/&ANc-p Kutusu"'));
     assert.deepEqual(JSON.parse((await run(['archive'], env, { stdin: '12' })).stdout), { ok: true, count: 1 });
-    assert.ok(s.log.includes('UID STORE 12 +FLAGS.SILENT (\\Seen)') && s.log.includes('UID STORE 12 -X-GM-LABELS (\\Inbox)'));
+    assert.ok(s.log.includes('UID STORE 12 +FLAGS.SILENT (\\Seen)') && s.log.includes('UID MOVE 12 "[Gmail]/T&APw-m Postalar"'));
+    assert.ok(!s.log.some(l => /X-GM-LABELS/.test(l)));
     assert.equal(JSON.parse((await run(['important'], env, { stdin: '12' })).stdout).ok, true);
     assert.ok(s.log.includes('UID STORE 12 +FLAGS.SILENT (\\Seen \\Flagged)'));
     assert.equal(JSON.parse((await run(['read'], env, { stdin: '12' })).stdout).count, 1);
@@ -148,4 +149,14 @@ test('bad input exits 2 before connecting; connection errors exit 1', async () =
   const r = await run(['read'], env, { stdin: '1' }); // nothing listens on port 1
   assert.equal(r.code, 1);
   assert.equal(JSON.parse(r.stdout).error, 'Gmail request failed');
+});
+
+test('archive without an \\All mailbox fails instead of reporting success', async () => {
+  const s = await fakeServer({ all: false });
+  try {
+    const r = await run(['archive'], { GMAIL_USER: 'me@x.io', GMAIL_PASSWORD: 'pa"ss\\w', GMAIL_IMAP_TEST: `127.0.0.1:${s.port}` }, { stdin: '12' });
+    assert.equal(r.code, 1);
+    assert.match(JSON.parse(r.stdout).detail, /no All mailbox/);
+    assert.ok(!s.log.some(l => /^UID MOVE/.test(l)));
+  } finally { s.close(); }
 });
