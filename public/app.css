@@ -332,3 +332,5 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .draft details .txt { padding-top:6px; font-size:13.5px; }
 .draft .banner.warn { background:var(--warn-bg); border-color:var(--warn-line); color:var(--warn-fg); margin:0; }
 .draft .btns { display:flex; gap:8px; } .draft .btns .pri { flex:1; }
+#mic.busy { animation:micbusy 1s ease-in-out infinite alternate; }
+@keyframes micbusy { from { opacity:1; } to { opacity:.35; } }
