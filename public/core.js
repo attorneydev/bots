@@ -89,7 +89,11 @@ $('more').onclick = () => {
   const list = el('div');
   for (const e of entries) {
     const b = el('button', 'menu-item'); b.append(el('span', null, e.label), icon('chev', 18));
-    b.onclick = () => { m.close(); e.onOpen(); };
+    b.onclick = () => {
+      m.close(); e.onOpen();
+      const sub = document.querySelector('.sheet.open:not(#menu):not(#chat)'); // Back from the page returns to Settings
+      if (sub) new MutationObserver((_, o) => { if (!sub.classList.contains('open')) { o.disconnect(); m.open(); } }).observe(sub, { attributes: true, attributeFilter: ['class'] });
+    };
     list.append(b);
   }
   if (!entries.length) list.append(el('div', 'empty', 'Nothing here yet'));

@@ -74,7 +74,13 @@ are in [docs/prompts.md](docs/prompts.md).
   (`bin/bots-admin project add|list|remove|assign`; the web API never edits `_projects.json`).
 - **Connectors**: remote MCP servers a bot can use without holding the credentials.
 - **Night queue**: `bots night <command>` runs heavy jobs between 01:00 and 06:00, one at a time.
-- **App**: runs, chat, notifications (Web Push), live CPU/RAM monitor, trash.
+- **Bot Builder**: tap "+" to design a new bot in chat. It is not in the bot list; each new bot gets its own session, which
+  Approve or Cancel ends.
+- **Routines**: bots manage all their routines themselves, including those from `bot.json` (ids `d0`, `d1`, ...), and can
+  repeat every N days (`bots schedule add|update --every N`). Settings → Routines lists every bot's routines grouped by
+  bot, with pause and delete.
+- **App**: runs, chat, notifications (Web Push: one line, "New message from <bot>"), live CPU/RAM monitor, trash. Swipe a
+  bot reply to the right to answer it (a Reply button only with a mouse). Back from a Settings page returns to Settings.
 
 Details of all of these: [docs/reference.md](docs/reference.md).
 
@@ -123,7 +129,8 @@ Set in `/etc/default/bots` (mode 0600, no secrets in it); `install.sh` writes it
 ### Dictation (optional)
 
 The chat's mic button records until you tap it again, cuts the audio at pauses and transcribes each piece on your server
-with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) while you keep talking; audio never leaves the machine.
+with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) while you keep talking; audio never leaves the machine. Pieces are cut at your own pauses (also for quiet phones), a
+"…" marks the piece being transcribed, and the mic pulses with your voice.
 
 ```bash
 git clone --depth 1 https://github.com/ggml-org/whisper.cpp /srv/apps/whisper/src && cd /srv/apps/whisper/src
