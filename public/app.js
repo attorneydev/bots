@@ -345,7 +345,7 @@ function hug(bub) {
 addEventListener('resize', () => { for (const bub of document.querySelectorAll('#msgs .bubble:not(.live)')) hug(bub); });
 
 // Auto-growing composer: one line up to about six (the cap lives in CSS max-height).
-function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
+function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; mShow(); } // mShow: a cleared field closes the @ list
 $('text').addEventListener('input', grow);
 
 // Dictation: tap to record, tap again to stop; text arrives piece by piece from the server's whisper (public/dictate.js).
@@ -427,6 +427,37 @@ async function addFiles(picked) {
 };
 
 // Enter sends, Shift+Enter = newline (also on phones); keyCode 229 = IME/autocorrect composition
+// @ in the message: pick another bot; the server then hands this bot that bot's recent chat as context
+let mItems = [], mHl = 0;
+const mQuery = () => { const t = $('text'); return /(?:^|\s)@([\w-]*)$/.exec(t.value.slice(0, t.selectionStart)); };
+function mShow() {
+  const m = mQuery(), box = $('mention');
+  mItems = !m ? [] : (state?.bots || []).filter(b => b.name !== cur && b.name !== 'builder' && (b.name + ' ' + (b.displayName || '')).toLowerCase().includes(m[1].toLowerCase())).slice(0, 6);
+  mHl = Math.min(mHl, Math.max(0, mItems.length - 1));
+  box.hidden = !mItems.length; box.replaceChildren();
+  mItems.forEach((b, i) => {
+    const row = el('div', 'mention-item' + (i === mHl ? ' on' : '')), av = el('div', 'av sm'); paintAvatar(av, b.displayName || b.name);
+    row.setAttribute('role', 'option'); row.setAttribute('aria-selected', i === mHl);
+    row.append(av, el('b', '', b.displayName || b.name), el('span', 'mention-name', '@' + b.name));
+    row.onpointerdown = e => e.preventDefault(); // keep focus in the textarea: the keyboard stays open
+    row.onclick = () => mPick(i);
+    box.append(row);
+  });
+}
+function mPick(i) {
+  const t = $('text'), m = mQuery(), b = mItems[i]; if (!m || !b) return;
+  const at = t.selectionStart - m[1].length - 1, rest = t.value.slice(t.selectionStart);
+  t.value = t.value.slice(0, at) + '@' + b.name + ' ' + rest; t.selectionStart = t.selectionEnd = at + b.name.length + 2;
+  grow(); mShow(); t.focus();
+}
+$('text').addEventListener('input', () => { mHl = 0; mShow(); });
+$('text').addEventListener('click', mShow);
+$('text').addEventListener('keydown', e => {
+  if ($('mention').hidden) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mHl = (mHl + (e.key === 'ArrowDown' ? 1 : mItems.length - 1)) % mItems.length; mShow(); }
+  else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopImmediatePropagation(); mPick(mHl); } // registered first: runs before the send handler below
+  else if (e.key === 'Escape') { e.preventDefault(); $('mention').hidden = true; }
+});
 $('text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!$('send').disabled) $('send').click(); } });
 $('send').addEventListener('pointerdown', e => e.preventDefault()); // keep focus in the textarea: the keyboard stays open and the tap is not lost to the layout shift
 $('send').onclick = async () => {

@@ -761,3 +761,26 @@ test('a bot changes a bot.json routine through ctl: every 3 days, bot.json rewri
   assert.deepEqual(handleCtl('alpha', { cmd: 'schedule', args: ['remove', 'd0'], data: {} }, ctx), { ok: true });
   assert.deepEqual(t.engine.bot('alpha').schedules, []);
 });
+
+test('@mention context goes to claude, not to the bubble; a gone retry keeps it', async () => {
+  const t = mk();
+  const b = t.engine.submit('beta', { trigger: 'chat', prompt: 'beta question' });
+  await until(() => t.started.length === 1);
+  await t.finish(0);
+  await until(() => t.status('beta', b.run.id) === 'done');
+  const context = t.engine.mentionContext('alpha', 'what did @beta say? @alpha @ghost');
+  assert.match(context, /^Context from bot @beta/);
+  assert.ok(context.includes('beta question') && context.includes('ok') && !context.includes('@ghost'));
+  assert.equal(t.engine.mentionContext('alpha', 'no mention'), '');
+  const a = t.engine.submit('alpha', { trigger: 'chat', prompt: 'what did @beta say?', context });
+  assert.equal(a.run.prompt, 'what did @beta say?');
+  const file = id => fs.readFileSync(path.join(t.cfg.serverDir, 'runs', 'alpha', id + '.prompt'), 'utf8');
+  assert.equal(file(a.run.id), context + '\n\nwhat did @beta say?');
+  await until(() => t.started.length === 2);
+  await t.finish(1, GONE);
+  await until(() => t.started.length === 3);
+  const retry = t.engine.bot('alpha').runs.find(r => r.parentId === a.run.id);
+  assert.equal(retry.prompt, 'what did @beta say?');
+  assert.equal(file(retry.id), file(a.run.id));
+  await t.idleDone();
+});

@@ -81,6 +81,8 @@ are in [docs/prompts.md](docs/prompts.md).
   bot, with pause and delete.
 - **App**: runs, chat, notifications (Web Push: one line, "New message from <bot>"), live CPU/RAM monitor, trash. Swipe a
   bot reply to the right to answer it (a Reply button only with a mouse). Back from a Settings page returns to Settings.
+- **@mention**: type `@` in a chat and pick another bot; that bot's last 5 replies (chat or scheduled, with their prompts) go with your message to the bot you are
+  writing to, as data. Only you trigger it; bots get no access to each other's files or runs.
 
 Details of all of these: [docs/reference.md](docs/reference.md).
 

@@ -62,6 +62,10 @@ iPhone the app must first be added to the Home Screen. Network errors, 5xx, 408 
 subscription the push service reports gone (404/410) is removed. `/health` carries `pushOk` (false when the latest
 attempt to every subscription failed); alert BotsPushFailing fires after 30 minutes.
 
+### @mention in the chat
+
+Typing `@` (at the start or after a space) in the message field lists the other bots. When a sent message contains `@name` of up to 3 existing bots other than the receiving one, the server prepends, for each, a block with that bot's last 5 finished runs of any kind, chat or scheduled (the prompt, labelled `Owner:` or `Task (<trigger>):`, and the reply, oldest first, each part cut at 2,500 characters, 12,000 per bot, newest kept), labelled as data. The block is part of the run's prompt file (so a retry in a new session carries it) but not of `run.prompt`, so the chat bubble shows only what you typed. Only the owner's message triggers it; bots get no access to each other's files or runs.
+
 ### Live monitor
 
 `GET /api/monitor` is a server-sent-events stream with one frame every 3 s:

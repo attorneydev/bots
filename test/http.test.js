@@ -55,6 +55,7 @@ const engine = {
     subs.add(fn);
     return () => subs.delete(fn);
   },
+  mentionContext: (self, text) => (text === 'ask @other' ? 'CTX' : ''),
   submit(name, o) {
     calls.push(o);
     if (o.prompt === 'paused') return { ok: false, reason: 'paused' };
@@ -143,6 +144,8 @@ test('messages', async () => {
   assert.equal(ok.status, 202);
   assert.equal(ok.json().run.id, 'r1');
   assert.equal(calls.at(-1).trigger, 'chat');
+  await post('/api/bots/news/messages', { text: 'ask @other' });
+  assert.equal(calls.at(-1).context, 'CTX');
   const p = await post('/api/bots/news/messages', { text: 'paused' });
   assert.equal(p.status, 409);
   assert.equal(p.json().error, 'paused');

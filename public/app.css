@@ -172,6 +172,12 @@ button.menu-item svg { color:var(--faint); }
 .bubble.bot th, .bubble.bot td, .txt th, .txt td { border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; overflow-wrap:normal; word-break:normal; min-width:6em; max-width:16em; }
 .bubble.bot a, .txt a { color:var(--acc-t); }
 .composer { padding:4px 10px 10px; background:var(--bg); display:flex; flex-direction:column; gap:4px; }
+.mention-pop { display:flex; flex-direction:column; max-height:40vh; overflow-y:auto; background:var(--bg); border:1px solid var(--line); border-radius:12px; }
+.mention-pop[hidden] { display:none; }
+.mention-item { display:flex; align-items:center; gap:10px; min-height:44px; padding:4px 12px; cursor:pointer; }
+.mention-item.on { background:var(--acc-bg); }
+.mention-item b { font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mention-name { color:var(--mut); font-size:12.5px; }
 .opts { display:flex; align-items:center; gap:8px; }
 .opts .hint { flex:1; min-width:0; }
 .toggle { position:relative; display:flex; align-items:center; min-height:44px; margin:0; cursor:pointer; }
