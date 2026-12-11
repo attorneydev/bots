@@ -307,7 +307,8 @@ $('text').addEventListener('input', grow);
 let base = '';
 const dict = createDictation({
   api,
-  onText: (t) => { $('text').value = base + t; grow(); },
+  onText: (t, wait) => { $('text').value = base + t + (wait ? (t ? ' …' : '…') : ''); grow(); }, // … = a piece is being transcribed
+  onLevel: (v) => $('mic').style.setProperty('--lvl', Math.min(1, v * 12).toFixed(2)),
   onState: (st) => { const m = $('mic'); m.classList.toggle('rec', st === 'rec'); m.classList.toggle('busy', st === 'busy'); m.disabled = st === 'busy'; m.setAttribute('aria-pressed', String(st === 'rec')); },
   onError: (msg) => { $('cerr').textContent = 'Dictation: ' + msg; },
 });

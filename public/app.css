@@ -185,7 +185,9 @@ button.menu-item svg { color:var(--faint); }
 /* 15px stays unzoomed on iOS only because the viewport has maximum-scale=1 */
 .send textarea { flex:1; min-width:0; min-height:40px; max-height:160px; padding:9px 14px; border:0; border-radius:20px; background:var(--surface); font-size:15px; line-height:1.35; resize:none; overflow-y:auto; }
 .send textarea:focus-visible { outline:none; }
-#mic.rec { background:var(--dng-bg); color:var(--dng-fg); }
+#mic.rec { background:var(--dng-bg); color:var(--dng-fg); animation:micrec 1.4s ease-in-out infinite; }
+/* breathing ring, plus a bit more with the live input level (--lvl 0..1 set by app.js) */
+@keyframes micrec { 0%,100% { box-shadow:0 0 0 2px color-mix(in srgb, var(--dng-fg) 25%, transparent); } 50% { box-shadow:0 0 0 calc(5px + var(--lvl,0) * 5px) color-mix(in srgb, var(--dng-fg) 35%, transparent); } }
 /* keyboard up: the home indicator is hidden, so no safe-area gap between composer and keyboard */
 #chat:has(#text:focus) { padding-bottom:0; }
 
