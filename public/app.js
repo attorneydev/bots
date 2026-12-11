@@ -252,9 +252,24 @@ function renderChat(d) {
   for (const r of d.secretRequests ?? []) box.append(secretCard(d.bot.name, r));
   if (active) stream(active, live); else closeStream();
   $('stop').hidden = !active; $('stop').onclick = active ? () => api(`/runs/${enc(active.bot)}/${enc(active.id)}/stop`, {}).catch(e => alert(e.message)) : null;
+  for (const bub of box.querySelectorAll('.bubble:not(.live)')) hug(bub);
   if (atEnd || forceEnd) box.scrollTop = box.scrollHeight;
   forceEnd = false;
 }
+
+// A wrapped bubble stays as wide as its max-width with empty space after the text; shrink it to its widest line.
+// Bubbles with tables or code blocks keep the full width (those scroll sideways).
+function hug(bub) {
+  bub.style.width = '';
+  if (bub.querySelector('table, pre')) return;
+  const left = bub.getBoundingClientRect().left, walk = document.createTreeWalker(bub, NodeFilter.SHOW_TEXT), r = document.createRange();
+  let right = 0, lines = new Set();
+  for (let n; (n = walk.nextNode());) { r.selectNodeContents(n); for (const x of r.getClientRects()) { right = Math.max(right, x.right); lines.add(Math.round(x.top)); } }
+  if (lines.size < 2 || !right) return; // one line already fits its text
+  const cs = getComputedStyle(bub);
+  bub.style.width = Math.ceil(right - left + parseFloat(cs.paddingRight) + parseFloat(cs.borderRightWidth)) + 'px';
+}
+addEventListener('resize', () => { for (const bub of document.querySelectorAll('#msgs .bubble:not(.live)')) hug(bub); });
 
 // Auto-growing composer: one line up to about six (the cap lives in CSS max-height).
 function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
