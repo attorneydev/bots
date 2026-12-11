@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { loadConfig } from '../lib/config.js';
-import { projectAdd, projectList, projectRemove, projectAssign } from '../lib/projectadmin.js';
+import { projectAdd, projectList, projectRemove, projectAssign, projectOrder } from '../lib/projectadmin.js';
 
 const bin = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'bots-admin');
 function setup() {
@@ -75,4 +75,19 @@ test('CLI: add, list, assign, remove and --dry-run', () => {
   assert.equal(run('project', 'assign', 'a1', 'one').status, 0);
   assert.match(run('project', 'list').stdout, /one\tOne\tpaths=1\tbots=a1/);
   assert.match(run('project', 'remove', 'one').stdout, /bots still referencing it.*a1/);
+});
+
+test('order puts a project first, none clears it, --update keeps it, bad numbers are refused', () => {
+  const { cfg } = setup();
+  projectAdd(cfg, 'one', { name: 'One' }); projectAdd(cfg, 'two', { name: 'Two' }); projectAdd(cfg, 'three', { name: 'Three' });
+  const ids = () => projectList(cfg).projects.map(p => p.id).join();
+  assert.equal(ids(), 'one,two,three');
+  projectOrder(cfg, 'three', '1'); projectOrder(cfg, 'two', '0');
+  assert.equal(ids(), 'two,three,one');
+  projectAdd(cfg, 'two', { name: 'Two b', update: true });
+  assert.equal(ids(), 'two,three,one');
+  projectOrder(cfg, 'two', 'none');
+  assert.equal(ids(), 'three,one,two');
+  assert.throws(() => projectOrder(cfg, 'one', 'abc'), /number/);
+  assert.throws(() => projectOrder(cfg, 'nope', '1'), /no such project/);
 });

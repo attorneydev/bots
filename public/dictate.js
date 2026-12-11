@@ -1,11 +1,10 @@
 // Dictation like a voice note: record until stop, cut the audio at pauses into pieces, and have the server transcribe each
 // piece (whisper.cpp, lib/dictation.js) while the owner keeps talking. Text shows up piece by piece, in order.
 const RATE = 16000;
-// Short pieces so the first words show up early: cut after 2.5 s at the first pause (a phrase or two), always before 8 s
-// (~8 s of audio costs ~8 s of whisper CPU, so a forced cut still returns text while the owner talks on).
-// While a piece is still being transcribed the next one waits for 5 s: whisper may be slower than speech (shared CPU), and queueing
-// 2.5 s pieces behind it would only grow the backlog.
-const MIN_PIECE = 2.5 * RATE, MIN_BUSY = 5 * RATE, MAX_PIECE = 8 * RATE;
+// Pieces of a phrase or two: cut at the first pause after 4 s, always before 12 s (a forced cut still returns text while the owner talks on).
+// Shorter pieces (2.5 s) gave whisper too little context: it looped on them and invented words. While a piece is still being
+// transcribed the next one waits for 6 s: whisper may be slower than speech (shared CPU), and queueing short pieces behind it only grows the backlog.
+const MIN_PIECE = 4 * RATE, MIN_BUSY = 6 * RATE, MAX_PIECE = 12 * RATE;
 const FRAME = 320; // 20 ms
 const PAUSE = 4000; // 250 ms of quiet ends a phrase
 // Levels are relative to the piece's own speech level (p90 of 20 ms RMS), so quiet or noise-suppressed phones work too.
@@ -42,11 +41,22 @@ export function cutPoint(buf, len, busy = false) {
   return best;
 }
 
+// Append a piece to the text so far, without repeating what whisper said again at the boundary: a piece (2+ words) that is only the end of the text
+// so far is dropped, and a piece that starts with the last 3+ words of it loses that start.
+const words = (t) => t.split(/\s+/).filter(Boolean), norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
+export function joinPiece(all, piece) {
+  const a = words(all).map(norm), b = words(piece);
+  for (let n = Math.min(a.length, b.length); n >= 1; n--) {
+    if (b.slice(0, n).map(norm).every((x, i) => x === a[a.length - n + i]) && (n >= 3 || (n === b.length && n >= 2))) { piece = b.slice(n).join(' '); break; }
+  }
+  return all && piece ? all + ' ' + piece : all || piece;
+}
+
 export function createDictation({ api, onText, onState, onError, onLevel = () => {} }) {
   let ctx = null, stream = null, node = null, buf = new Float32Array(MAX_PIECE + RATE), len = 0, carry = 0;
   let pieces = [], pending = 0, state = 'idle';
   const set = (s) => { state = s; onState(s); };
-  const text = () => pieces.filter(Boolean).join(' ');
+  const text = () => pieces.reduce((all, p) => joinPiece(all, p), '');
   const emit = () => onText(text(), pending > 0); // pending: a piece is on its way, so the field can show a marker
 
   function send(f32) {
@@ -56,7 +66,7 @@ export function createDictation({ api, onText, onState, onError, onLevel = () =>
     for (let i = 0; i < f32.length; i++) f32[i] *= g;
     const i = pieces.push('') - 1;
     pending++; emit();
-    api('/dictation', { pcm: toBase64(f32), prompt: text().slice(-200) })
+    api('/dictation', { pcm: toBase64(f32) })
       .then(r => { pieces[i] = r.text || ''; })
       .catch(e => onError(e.message))
       .finally(() => { pending--; emit(); if (!pending && state === 'busy') set('idle'); });

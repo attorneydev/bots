@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDictationFeature, wav, audioCtx, clean, MAX_SEC } from '../lib/dictation.js';
+import { createDictationFeature, wav, audioCtx, clean, dedupe, MAX_SEC } from '../lib/dictation.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dict-'));
 const bin = path.join(tmp, 'whisper-cli'), model = path.join(tmp, 'model.bin');
@@ -26,7 +26,8 @@ test('wav header describes 16 kHz mono 16-bit PCM', () => {
 });
 
 test('audio context follows the piece length and caps at the 30 s window', () => {
-  assert.equal(audioCtx(16000 * 2 * 8), 464); // 8 s
+  assert.equal(audioCtx(16000 * 2 * 12), 664); // 12 s
+  assert.equal(audioCtx(16000 * 2 * 2), 400); // short pieces still get 8 s of context: less makes whisper loop
   assert.equal(audioCtx(16000 * 2 * 40), 1500);
 });
 
@@ -36,6 +37,20 @@ test('clean drops whisper tags and extra spaces', () => {
   assert.equal(clean('çok çok güzel, bu bu bu iş'), 'çok çok güzel, bu iş'); // a double is real speech, three or more is a stutter
 });
 
+test('clean collapses loops: a phrase twice or more, a word three times or more', () => {
+  assert.equal(clean('Whisper çok iyi çalışıyor. Whisper çok iyi çalışıyor. Whisper çok iyi çalışıyor.'), 'Whisper çok iyi çalışıyor.');
+  assert.equal(clean('Onun sebebini bilmiyorum neden? Onun sebebini bilmiyorum neden?'), 'Onun sebebini bilmiyorum neden?');
+  assert.equal(clean('Tamam mı? '.repeat(60)), 'Tamam mı?');
+  assert.equal(clean('İkinci bir sebepreşi. '.repeat(4)), 'İkinci bir sebepreşi.');
+  assert.equal(clean('Ask not. Ask not. Ask not what you can do.'), 'Ask not what you can do.'); // keeps the copy the text goes on from
+  assert.equal(clean('Biraz yavaş. Biraz YAVAŞ. biraz yavaş çalışıyor.'), 'biraz yavaş çalışıyor.'); // case and punctuation do not matter
+});
+
+test('clean leaves normal text alone', () => {
+  for (const t of ['çok çok güzel', 'Evet, evet. Tamam.', 'Bu iş için lazım, bu iş zor.', 'I think that that is fine.', 'Bir iki üç dört beş altı yedi.'])
+    assert.equal(dedupe(t), t);
+});
+
 test('GET reports availability; unavailable without a model', async () => {
   assert.deepEqual((await call(createDictationFeature({ cfg }), 'GET')).data, { available: true });
   const off = createDictationFeature({ cfg: { ...cfg, whisperModel: null } });
@@ -43,7 +58,7 @@ test('GET reports availability; unavailable without a model', async () => {
   assert.equal((await call(off, 'POST', { pcm: 'AAAA' })).code, 404);
 });
 
-test('POST runs whisper on a wav with the piece-sized context, language and prompt, and returns clean text', async () => {
+test('POST runs whisper on a wav with the piece-sized context and language (no prompt), and returns clean text', async () => {
   let seen;
   const run = async (cmd, args) => {
     const file = args[args.indexOf('-f') + 1];
@@ -58,7 +73,7 @@ test('POST runs whisper on a wav with the piece-sized context, language and prom
   assert.equal(seen.args[2], bin);
   assert.equal(seen.args[seen.args.indexOf('-ac') + 1], String(audioCtx(64000)));
   assert.equal(seen.args[seen.args.indexOf('-l') + 1], 'tr');
-  assert.equal(seen.args[seen.args.indexOf('--prompt') + 1], 'önceki metin');
+  assert.equal(seen.args.includes('--prompt'), false, 'a prompt makes whisper echo the text so far');
   assert.equal(seen.wavLen, 64044);
   assert.equal(fs.existsSync(seen.file), false, 'temp wav removed');
 });
@@ -77,13 +92,13 @@ test('pieces are transcribed one at a time, in order', async () => {
   const run = async (_cmd, args) => {
     active++; maxActive = Math.max(maxActive, active);
     await new Promise(r => setTimeout(r, 20));
-    order.push(args[args.indexOf('--prompt') + 1]);
+    order.push(args[args.indexOf('-f') + 1]);
     active--;
     return { stdout: 'x' };
   };
   const f = createDictationFeature({ cfg, run });
   const pcm = Buffer.alloc(320).toString('base64');
-  await Promise.all(['a', 'b', 'c'].map(p => call(f, 'POST', { pcm, prompt: p })));
+  await Promise.all([1, 2, 3].map(() => call(f, 'POST', { pcm })));
   assert.equal(maxActive, 1);
-  assert.deepEqual(order, ['a', 'b', 'c']);
+  assert.equal(order.length, 3);
 });

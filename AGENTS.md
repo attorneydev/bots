@@ -77,7 +77,7 @@ human has stored the token.
 
 To group bots and give them a read-only copy of source folders:
 `bin/bots-admin project add <id> --name "My App" --path /abs/source/dir [--icon /abs/icon.png]`, then
-`bin/bots-admin project assign <bot> <id>`. `project list` and `project remove <id>` also exist. Bots see a sanitized copy
+`bin/bots-admin project assign <bot> <id>`. `project list`, `project remove <id>` and `project order <id> <n>` (lower numbers first in the list) also exist. Bots see a sanitized copy
 (no `.git`, `node_modules`, `.env`, keys, credentials, build output). Run these as the operator user, no sudo needed.
 
 ## Troubleshooting

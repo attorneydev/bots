@@ -27,7 +27,7 @@ Edit `bot.json`, then `systemctl kill -s HUP --kill-whom=main bots.service` to r
 ## Projects
 
 Bots can be grouped into projects (the app lists them under a header with the project's icon). The operator manages them with `bin/bots-admin project add <id> --name "My App" [--path /abs/dir]... [--icon file.png] [--update]`,
-`project list`, `project remove <id>` and `project assign <bot> <id|none>` (each reloads the running server; `--dry-run` shows the plan).
+`project list`, `project remove <id>`, `project assign <bot> <id|none>` and `project order <id> <number|none>` (lower numbers are listed first; unordered projects follow in file order) (each reloads the running server; `--dry-run` shows the plan).
 The CLI edits `<BOTS_HOME>/_projects.json`; the web API never writes it. The file is reloaded with the bots:
 
 ```json

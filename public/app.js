@@ -115,7 +115,10 @@ checkUpdate();
 
 // ---- events (shared by live stream and run detail)
 function addEvent(box, e, chat = false) {
+  if (chat && e.type === 'subagents') return subCards(box, e.list);
+  if (chat && e.parent) return; // a sub-agent's own steps show on its card, not as the lead's line
   if (chat && e.type === 'tool_result') return; // commands and their output only in the run detail
+  if (chat && e.type === 'tool' && e.agent) return; // the card says it
   if (chat && e.type === 'tool') { // one plain line about what the bot is doing, replaced as it goes
     let d = box.querySelector(':scope > .doing');
     if (!d) { d = el('div', 'doing'); d.setAttribute('role', 'status'); box.append(d); }
@@ -128,6 +131,43 @@ function addEvent(box, e, chat = false) {
   } else if (e.type === 'tool') box.append(el('div', 'line', '▸ ' + e.name + ' ' + e.input));
   else if (e.type === 'tool_result') box.append(el('div', 'line' + (e.isError ? ' err' : ''), '◂ ' + e.text.replace(/\s+/g, ' ').slice(0, 160)));
   else if (e.type === 'result' && e.isError) box.append(el('div', 'line err', 'error: ' + (e.text || e.subtype)));
+}
+
+// Sub-agents: one small card each (status, current step, step count, time). The live bubble keeps them first; a finished reply folds them into one row.
+const clockText = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : s + ' s'; };
+function subCard(a) {
+  const c = el('div', 'sub ' + a.status), state = a.status === 'running' ? el('i', 'spin') : icon(a.status === 'done' ? 'check' : 'plus', 13);
+  state.classList.add('substate');
+  const head = el('div', 'subh'), time = el('span', 'subtime'), line = el('div', 'subl');
+  head.append(state, el('b', null, a.type || 'agent'), el('span', 'subd', a.description || ''), time);
+  line.textContent = a.status === 'failed' ? 'Failed' : a.status === 'done' ? 'Done' : a.lastStep || 'Starting';
+  if (a.steps) line.textContent += ' · ' + a.steps + (a.steps === 1 ? ' step' : ' steps');
+  const tick = () => {
+    if (!a.startedAt) return;
+    time.textContent = clockText((a.endedAt ?? Date.now()) - a.startedAt);
+    if (a.status !== 'running' || !c.isConnected) clearInterval(timer);
+  };
+  const timer = a.status === 'running' ? setInterval(tick, 1000) : null; tick();
+  c.append(head, line);
+  return c;
+}
+function subCards(box, list) {
+  let w = box.querySelector(':scope > .subs');
+  if (!w) { w = el('div', 'subs'); box.prepend(w); }
+  w.replaceChildren(...list.map(subCard));
+}
+// Finished reply: "2 sub-agents" row, unfolds to the cards (the run record keeps them).
+function subRow(run) {
+  const list = run.subagents ?? [];
+  if (!list.length) return null;
+  const wrap = el('div', 'stepswrap'), b = el('button', 'toolchip'), box = el('div', 'subs');
+  const txt = list.length + (list.length === 1 ? ' sub-agent' : ' sub-agents');
+  b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-label', 'Show sub-agents: ' + txt);
+  b.append(icon('spark', 14), txt, icon('chev', 12));
+  box.hidden = true; box.append(...list.map(subCard));
+  b.onclick = () => { box.hidden = !box.hidden; b.setAttribute('aria-expanded', String(!box.hidden)); };
+  wrap.append(b, box);
+  return wrap;
 }
 
 function closeStream() { if (es) es.close(); es = null; }
@@ -163,7 +203,7 @@ function toolChip(run) {
     loaded = true; list.replaceChildren(el('div', 'step', 'Loading…'));
     try {
       const { events } = await api(`/runs/${enc(run.bot)}/${enc(run.id)}`);
-      const rows = events.flatMap(e => e.type === 'tool' ? [el('div', 'step', e.summary || e.name)]
+      const rows = events.filter(e => !e.parent).flatMap(e => e.type === 'tool' ? [el('div', 'step', e.summary || e.name)]
         : (e.type === 'tool_result' && e.isError) || (e.type === 'result' && e.isError) ? [el('div', 'step err', (e.text || e.subtype || 'error').replace(/\s+/g, ' ').slice(0, 160))] : []);
       list.replaceChildren(...(rows.length ? rows : [el('div', 'step', 'No tool steps; the bot only answered.')]));
     } catch (e) { loaded = false; list.replaceChildren(el('div', 'step err', e.message)); }
@@ -266,7 +306,7 @@ function renderChat(d) {
       if (!active || (run.status === 'running' && active.status !== 'running')) { active = run; live = lv; }
     }
     else {
-      b.append(toolChip(run));
+      b.append(toolChip(run)); const sr = subRow(run); if (sr) b.append(sr);
       const bub = el('div', 'bubble bot');
       if (run.resultText) { const t = el('div', 'txt'); t.innerHTML = renderMarkdown(run.resultText); bub.append(t); }
       if (run.error) bub.append(el('div', 'line err', run.error));
@@ -308,8 +348,16 @@ let base = '';
 const dict = createDictation({
   api,
   onText: (t, wait) => { $('text').value = base + t + (wait ? (t ? ' …' : '…') : ''); grow(); }, // … = a piece is being transcribed
-  onLevel: (v) => $('mic').style.setProperty('--lvl', Math.min(1, v * 12).toFixed(2)),
-  onState: (st) => { const m = $('mic'); m.classList.toggle('rec', st === 'rec'); m.classList.toggle('busy', st === 'busy'); m.disabled = st === 'busy'; m.setAttribute('aria-pressed', String(st === 'rec')); },
+  onLevel: (v) => { const l = Math.min(1, v * 12).toFixed(2); $('mic').style.setProperty('--lvl', l); $('listen').style.setProperty('--lvl', l); },
+  onState: (st) => {
+    const m = $('mic'), on = st !== 'idle';
+    m.classList.toggle('rec', st === 'rec'); m.classList.toggle('busy', st === 'busy'); m.disabled = st === 'busy'; m.setAttribute('aria-pressed', String(st === 'rec'));
+    m.setAttribute('aria-label', st === 'rec' ? 'Done dictating' : 'Dictate');
+    // listening mode (like voice input in Claude's app): the field only shows the words, so no keyboard opens; Done ends it
+    const t = $('text'); t.readOnly = on; if (on) t.blur();
+    document.querySelector('.send').classList.toggle('listening', on);
+    $('listen').hidden = !on; $('listenmsg').textContent = st === 'busy' ? 'Finishing…' : 'Listening…';
+  },
   onError: (msg) => { $('cerr').textContent = 'Dictation: ' + msg; },
 });
 $('mic').onclick = () => {

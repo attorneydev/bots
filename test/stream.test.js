@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createParser, parseAll, outcome } from '../lib/stream.js';
+import { createParser, parseAll, outcome, subagents } from '../lib/stream.js';
 
 const L = (o) => JSON.stringify(o) + '\n';
 const SID = '8784e58b-1111-2222-3333-444455556666';
@@ -26,8 +26,8 @@ test('parses init, text, tool, tool_result and result', () => {
   assert.equal(ev[2].type, 'tool');
   assert.equal(ev[2].name, 'Bash');
   assert.equal(ev[2].input.length, 200);
-  assert.deepEqual(ev[3], { type: 'tool_result', isError: true, text: 'boom' });
-  assert.deepEqual(ev[4], { type: 'tool_result', isError: false, text: 'ab' });
+  assert.deepEqual(ev[3], { type: 'tool_result', isError: true, text: 'boom', id: 't1' });
+  assert.deepEqual(ev[4], { type: 'tool_result', isError: false, text: 'ab', id: 't2' });
   assert.deepEqual(ev[5], { type: 'result', subtype: 'success', isError: false, text: 'fin', numTurns: 2, costUsd: 0.5, sessionId: SID });
 });
 
@@ -121,4 +121,24 @@ test('toolSummary: plain lines per tool', async () => {
   assert.equal(toolSummary('TodoWrite', { todos: [{ content: 'a', status: 'completed' }, { content: 'b', activeForm: 'Checking ranks', status: 'in_progress' }] }), 'Checking ranks');
   assert.equal(toolSummary('mcp__mixpanel__Run-Query', {}), 'mixpanel: Run Query');
   assert.equal(toolSummary('Weird', null), 'Weird');
+});
+
+test('subagents: parallel cards from Task/Agent calls, their steps stay out of the lead, old runs give none', () => {
+  const A = (c, parent, t) => L({ type: 'assistant', parent_tool_use_id: parent, timestamp: t, message: { content: c } });
+  const R = (id, err, parent, t) => L({ type: 'user', parent_tool_use_id: parent, timestamp: t, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'x', is_error: err }] } });
+  const ev = parseAll(
+    A([{ type: 'tool_use', id: 'a', name: 'Agent', input: { subagent_type: 'coder', description: 'Fix it', prompt: 'p' } }, { type: 'tool_use', id: 'b', name: 'Task', input: { subagent_type: 'reviewer', description: 'Review it' } }], null, '2026-12-11T10:00:00.000Z') +
+    A([{ type: 'tool_use', id: 'a1', name: 'Read', input: { file_path: '/x/unit.js' } }], 'a', '2026-12-11T10:00:05.000Z') +
+    R('a1', false, 'a') +
+    A([{ type: 'tool_use', id: 'a2', name: 'Bash', input: { description: 'Running npm test' } }], 'a') +
+    R('a', false, null, '2026-12-11T10:00:30.000Z') +
+    A([{ type: 'tool_use', id: 'z', name: 'Bash', input: {} }], null));
+  const s = subagents(ev);
+  assert.equal(s.length, 2);
+  assert.deepEqual(s[0], { id: 'a', type: 'coder', description: 'Fix it', status: 'done', steps: 2, lastStep: 'Running npm test', startedAt: Date.parse('2026-12-11T10:00:00Z'), endedAt: Date.parse('2026-12-11T10:00:30Z') });
+  assert.equal(s[1].status, 'running');
+  assert.equal(s[1].steps, 0);
+  assert.equal(subagents(parseAll(R('b', true, null))).length, 0);
+  assert.equal(subagents(parseAll(A([{ type: 'tool_use', id: 'q', name: 'Agent', input: {} }]) + R('q', true))).at(0).status, 'failed');
+  assert.deepEqual(subagents(parseAll(FIXTURE)), []);
 });

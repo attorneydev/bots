@@ -185,6 +185,18 @@ button.menu-item svg { color:var(--faint); }
 /* 15px stays unzoomed on iOS only because the viewport has maximum-scale=1 */
 .send textarea { flex:1; min-width:0; min-height:40px; max-height:160px; padding:9px 14px; border:0; border-radius:20px; background:var(--surface); font-size:15px; line-height:1.35; resize:none; overflow-y:auto; }
 .send textarea:focus-visible { outline:none; }
+/* listening mode: the field is read-only (no keyboard), attach and send step aside, the mic turns into "Done", a level meter shows it hears you */
+.send.listening #attach, .send.listening #send { display:none; }
+.send.listening textarea { cursor:default; }
+.send.listening #mic { width:auto; border-radius:20px; padding:0 16px; gap:6px; font-size:14px; font-weight:600; }
+.send.listening #mic.rec svg { display:none; }
+.send.listening #mic.rec::after { content:'Done'; }
+.listen { display:flex; align-items:center; gap:10px; padding:2px 6px; color:var(--mut); font-size:13px; }
+.listen[hidden] { display:none; }
+.listen .bars { display:flex; align-items:center; gap:3px; height:20px; }
+.listen .bars i { width:3px; height:20px; border-radius:2px; background:var(--dng-fg); transform:scaleY(calc(.2 + var(--lvl,0) * .8)); transition:transform .08s linear; }
+.listen .bars i:nth-child(2) { transform:scaleY(calc(.2 + var(--lvl,0) * .55)); } .listen .bars i:nth-child(3) { transform:scaleY(calc(.2 + var(--lvl,0) * 1)); }
+.listen .bars i:nth-child(4) { transform:scaleY(calc(.2 + var(--lvl,0) * .65)); } .listen .bars i:nth-child(5) { transform:scaleY(calc(.2 + var(--lvl,0) * .4)); }
 #mic.rec { background:var(--dng-bg); color:var(--dng-fg); animation:micrec 1.4s ease-in-out infinite; }
 /* breathing ring, plus a bit more with the live input level (--lvl 0..1 set by app.js) */
 @keyframes micrec { 0%,100% { box-shadow:0 0 0 2px color-mix(in srgb, var(--dng-fg) 25%, transparent); } 50% { box-shadow:0 0 0 calc(5px + var(--lvl,0) * 5px) color-mix(in srgb, var(--dng-fg) 35%, transparent); } }
@@ -315,6 +327,20 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .steps .step { font-size:13px; color:var(--mut); }
 .steps .step.err { color:var(--dng-fg); }
 .toolchip[aria-expanded="true"] svg:last-child { transform:rotate(90deg); }
+/* sub-agent cards: in the live bubble, or unfolded under a finished reply's "n sub-agents" chip */
+.subs { display:flex; flex-direction:column; gap:6px; margin:0 0 8px; }
+.stepswrap { max-width:100%; }
+.stepswrap > .subs { margin:6px 0 4px; width:460px; max-width:100%; }
+.sub { background:var(--mine); border:1px solid var(--line); border-radius:12px; padding:7px 10px; min-width:0; }
+.subh { display:flex; align-items:center; gap:7px; font-size:13px; min-width:0; }
+.subh b { font-weight:600; flex:none; }
+.subd { color:var(--mut); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.subtime { flex:none; font-size:12px; color:var(--faint); font-variant-numeric:tabular-nums; }
+.subl { font-size:12px; color:var(--faint); margin:2px 0 0 20px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.substate { flex:none; width:13px; height:13px; }
+.sub.done .substate { color:var(--ok-fg); } .sub.failed .substate { color:var(--dng-fg); transform:rotate(45deg); } .sub.failed .subl { color:var(--dng-fg); }
+.spin { box-sizing:border-box; border:2px solid var(--line); border-top-color:var(--fg); border-radius:50%; animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
 /* builder proposal card */
 .draft.prop .head button { margin-left:auto; }
 .draft .pbody { display:flex; flex-direction:column; gap:12px; }

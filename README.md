@@ -71,7 +71,7 @@ are in [docs/prompts.md](docs/prompts.md).
 - **Bots build their own tools**: a bot can request a secret (`bots secret-ask`, a card in the chat), define its own
   commands, and publish them to a shared tool library.
 - **Projects**: group bots under a header and give them a sanitized read-only mirror of your source folders
-  (`bin/bots-admin project add|list|remove|assign`; the web API never edits `_projects.json`).
+  (`bin/bots-admin project add|list|remove|assign|order`; the web API never edits `_projects.json`).
 - **Connectors**: remote MCP servers a bot can use without holding the credentials.
 - **Night queue**: `bots night <command>` runs heavy jobs between 01:00 and 06:00, one at a time.
 - **Bot Builder**: tap "+" to design a new bot in chat. It is not in the bot list; each new bot gets its own session, which
