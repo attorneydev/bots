@@ -7,7 +7,7 @@
 @font-face { font-family: 'Space Grotesk'; font-style: normal; font-weight: 500 600; font-display: swap; src: url(fonts/grotesk-latin.woff2) format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
-:root {
+:root { --toppad:16px;
   --bg:#000000; --surface:#0D0D0D; --bubble:#2A2A2A; --mine:#1E1E1E; --field:#0A0A0A;
   --line:#262626; --line2:#1F1F1F; --line3:#171717;
   --fg:#F5F5F5; --mut:#A3A3A3; --faint:#8A8A8A;
@@ -56,7 +56,7 @@ textarea.instr { min-height:60vh; font-family:ui-monospace, monospace; font-size
 input::placeholder, textarea::placeholder { color:var(--faint); }
 
 /* home */
-.top { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; padding:14px 8px 12px 20px; }
+.top { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; padding:calc(14px + var(--toppad)) 8px 12px 20px; }
 .top #more { justify-self:end; }
 #pausedbar { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 #pausedbar button { min-height:34px; height:34px; font-size:13px; padding:0 12px; flex:none; }
@@ -108,10 +108,10 @@ h1 { font:600 30px/1 var(--head); letter-spacing:-.02em; margin:0; }
 .err-text:empty { display:none; }
 
 /* sheets */
-.sheet { scroll-padding-top:72px; position:fixed; inset:0; background:var(--bg); overflow:auto; z-index:5; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); display:none; }
+.sheet { scroll-padding-top:calc(72px + var(--toppad)); position:fixed; inset:0; background:var(--bg); overflow:auto; z-index:5; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); display:none; }
 .sheet.open { display:block; }
 .sheet > main { padding:4px 16px 32px; }
-.bar { display:flex; align-items:center; gap:10px; padding:10px 8px 10px 4px; border-bottom:1px solid var(--line3); background:var(--bg); position:sticky; top:0; z-index:2; }
+.bar { display:flex; align-items:center; gap:10px; padding:calc(10px + var(--toppad)) 8px 10px 4px; border-bottom:1px solid var(--line3); background:var(--bg); position:sticky; top:0; z-index:2; }
 .title, .who b { font:600 17px var(--head); letter-spacing:-.01em; }
 .title { flex:1; min-width:0; }
 .who { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
