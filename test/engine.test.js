@@ -1,4 +1,5 @@
 import { parseEntry } from '../lib/schedule.js';
+import { handleCtl } from '../lib/ctl.js';
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -746,4 +747,17 @@ test('seen: starts with everything read, markSeen moves one bot', async () => {
   t.engine.markSeen('alpha');
   assert.ok(t.engine.bot('alpha').bot.seenAt > first);
   assert.equal(t.engine.bot('beta').bot.seenAt, first);
+});
+
+test('a bot changes a bot.json routine through ctl: every 3 days, bot.json rewritten, next run 3 days on', async () => {
+  const t = mk({ bots: { alpha: { schedule: [{ freq: 'daily', time: '08:30', prompt: 'aso' }] } }, now: () => new Date('2026-12-05T10:00:00Z') });
+  const ctx = t.engine.ctlContext();
+  assert.equal(handleCtl('alpha', { cmd: 'schedule', args: ['list'], data: {} }, ctx).schedules[0].id, 'd0');
+  assert.deepEqual(handleCtl('alpha', { cmd: 'schedule', args: ['update', 'd0'], data: { every: 3 } }, ctx), { ok: true });
+  const file = path.join(t.cfg.home, 'alpha', 'bot.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).schedule, [{ freq: 'daily', time: '08:30', prompt: 'aso', every: 3, from: '2026-12-05' }]);
+  const s = t.engine.bot('alpha').schedules[0];
+  assert.equal(s.next, '2026-12-08T08:30:00.000Z'); // test tz is UTC
+  assert.deepEqual(handleCtl('alpha', { cmd: 'schedule', args: ['remove', 'd0'], data: {} }, ctx), { ok: true });
+  assert.deepEqual(t.engine.bot('alpha').schedules, []);
 });

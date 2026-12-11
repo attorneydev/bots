@@ -49,3 +49,16 @@ test('parseEntry rejects bad input', () => {
   assert.equal(field({ ...ok, prompt: '' }), 'prompt');
   assert.equal(field({ ...ok, freq: 'yearly' }), 'freq');
 });
+
+test('every N days: calendar days from the anchor, DST-safe; parseEntry validates', () => {
+  const t = parseEntry({ freq: 'daily', time: '08:30', every: 3, from: '2026-10-24', prompt: 'p' });
+  assert.deepEqual([t.every, t.from], [3, '2026-10-24']);
+  // Amsterdam leaves DST on 2026-10-25: 08:30 local is 06:30 UTC before, 07:30 UTC after
+  assert.equal(nextRun(t, new Date('2026-10-24T10:00:00Z'), AMS), '2026-10-27T07:30:00.000Z');
+  assert.ok(matches(t, new Date('2026-10-24T06:30:00Z'), AMS));
+  assert.ok(!matches(t, new Date('2026-10-25T07:30:00Z'), AMS));
+  assert.ok(matches(t, new Date('2026-10-30T07:30:00Z'), AMS));
+  assert.equal(parseEntry({ freq: 'daily', time: '08:30', every: 4, prompt: 'p' }, '2026-12-05').from, '2026-12-05');
+  for (const bad of [{ every: 1 }, { every: 32 }, { every: 2.5 }, { every: 2 }, { every: 2, from: '2026-13-40' }, { freq: 'weekly', day: 1, every: 2, from: '2026-12-05' }])
+    assert.throws(() => parseEntry({ freq: 'daily', time: '08:30', prompt: 'p', ...bad }), e => !!e.field);
+});

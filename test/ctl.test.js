@@ -13,6 +13,7 @@ function mkCtx(opts = {}) {
   const sent = [];
   return {
     definition: () => opts.definition || [],
+    editDefinition: opts.editDefinition || (() => ({ status: 404 })),
     dynamic: { get: b => dyn.get(b) || [], set: (b, l) => dyn.set(b, l) },
     notify: (b, t) => sent.push([b, t]),
     notifyLimiter: createNotifyLimiter({ now: () => NOW.getTime() }),
@@ -32,7 +33,7 @@ test('handleCtl round trip: add, list, update, remove', () => {
   let l = handleCtl('a', { cmd: 'schedule', args: ['list'], data: {} }, ctx);
   assert.equal(l.schedules.length, 2);
   assert.equal(l.schedules[0].source, 'definition');
-  assert.equal(l.schedules[0].id, null);
+  assert.equal(l.schedules[0].id, 'd0');
   assert.equal(l.schedules[1].source, 'bot');
   assert.equal(l.schedules[1].id, r.id);
   assert.equal(l.schedules[1].next, '2026-12-06T08:30:00.000Z');
@@ -317,4 +318,32 @@ test('schedule add, update and remove are refused for operator-managed bots; lis
   }
   assert.equal(handleCtl('oncall', { cmd: 'schedule', args: ['list'], data: {} }, ctx).ok, true);
   assert.equal(add(ctx, 'other').ok, true);
+});
+
+test('ctl: every N days is stored with an anchor; update re-anchors, every 1 and another freq drop it', () => {
+  const ctx = mkCtx();
+  const id = add(ctx, 'a', { every: 3 }).id;
+  let e = ctx.dynamic.get('a')[0];
+  assert.equal(e.every, 3); assert.equal(e.from, '2026-12-05');
+  assert.equal(add(mkCtx(), 'a', { every: 1 }).ok, false);
+  assert.equal(add(mkCtx(), 'a', { freq: 'weekly', day: 1, every: 3 }).ok, false);
+  handleCtl('a', { cmd: 'schedule', args: ['update', id], data: { time: '09:00' } }, ctx);
+  assert.equal(ctx.dynamic.get('a')[0].every, 3);
+  handleCtl('a', { cmd: 'schedule', args: ['update', id], data: { every: 1 } }, ctx);
+  assert.equal(ctx.dynamic.get('a')[0].every, undefined);
+  handleCtl('a', { cmd: 'schedule', args: ['update', id], data: { every: 2 } }, ctx);
+  handleCtl('a', { cmd: 'schedule', args: ['update', id], data: { freq: 'hourly' } }, ctx);
+  assert.equal(ctx.dynamic.get('a')[0].every, undefined);
+});
+
+test('ctl: definition entries are listed as d<i> and edited through editDefinition; managed bots refused', () => {
+  const calls = [];
+  const def = [{ freq: 'daily', hour: 8, minute: 30, day: null, prompt: 'def' }];
+  const ctx = { ...mkCtx({ definition: def, editDefinition: (b, i, fn) => { calls.push(fn([{ freq: 'daily', time: '08:30', prompt: 'def' }])); return { status: 200 }; } }), managed: b => b === 'm' };
+  assert.equal(handleCtl('a', { cmd: 'schedule', args: ['update', 'd0'], data: { every: 3 } }, ctx).ok, true);
+  assert.deepEqual(calls[0], [{ freq: 'daily', time: '08:30', prompt: 'def', every: 3, from: '2026-12-05' }]);
+  assert.equal(handleCtl('a', { cmd: 'schedule', args: ['remove', 'd0'], data: {} }, ctx).ok, true);
+  assert.deepEqual(calls[1], []);
+  assert.equal(handleCtl('a', { cmd: 'schedule', args: ['remove', 'd5'], data: {} }, ctx).ok, false);
+  assert.equal(handleCtl('m', { cmd: 'schedule', args: ['remove', 'd0'], data: {} }, ctx).ok, false);
 });

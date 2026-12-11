@@ -51,6 +51,7 @@ export function schedWhen(e) {
   if (time === null) throw new Error('bad entry');
   const at = e.freq === 'hourly' ? 'at :' + time.slice(3)
     : (e.freq === 'weekly' ? (DAYS[e.day] ?? e.day) + ' ' : e.freq === 'monthly' ? 'day ' + e.day + ' ' : '') + time;
+  if (e.every) return `Every ${e.every} days at ${time}`;
   return `${FREQ[e.freq]} ${at}`;
 }
 

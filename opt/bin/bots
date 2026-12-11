@@ -4,10 +4,11 @@ import net from 'node:net';
 import { createInterface } from 'node:readline';
 
 const USAGE = `usage:
-  bots schedule list
-  bots schedule add --freq daily|weekly|monthly --time HH:MM [--day N] --prompt TEXT
-  bots schedule update ID [--freq F] [--time HH:MM] [--day N] [--prompt TEXT]
+  bots schedule list   (all your routines, also the ones from your definition: ids d0, d1, ...)
+  bots schedule add --freq hourly|daily|weekly|monthly --time HH:MM [--day N] [--every DAYS] --prompt TEXT
+  bots schedule update ID [--freq F] [--time HH:MM] [--day N] [--every DAYS] [--prompt TEXT]
   bots schedule remove ID
+    --every DAYS (2-31, daily only) = every N days; --every 1 = back to every day
   bots notify TEXT
   bots secret-run ID [--name VALUE ...] [< stdin text]
   bots secret-ask NAME --label TEXT [--why TEXT]
@@ -26,8 +27,8 @@ function flags(list) {
   const data = {};
   for (let i = 0; i < list.length; i += 2) {
     const k = list[i];
-    if (!/^--(freq|time|day|prompt)$/.test(k) || list[i + 1] === undefined) die(USAGE);
-    data[k.slice(2)] = k === '--day' ? Number(list[i + 1]) : list[i + 1];
+    if (!/^--(freq|time|day|every|prompt)$/.test(k) || list[i + 1] === undefined) die(USAGE);
+    data[k.slice(2)] = k === '--day' || k === '--every' ? Number(list[i + 1]) : list[i + 1];
   }
   return data;
 }
