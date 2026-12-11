@@ -330,8 +330,3 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .draft details .txt { padding-top:6px; font-size:13.5px; }
 .draft .banner.warn { background:var(--warn-bg); border-color:var(--warn-line); color:var(--warn-fg); margin:0; }
 .draft .btns { display:flex; gap:8px; } .draft .btns .pri { flex:1; }
-
-/* phones: an open sheet hides the home list, so iOS has no scrolled page to blur and dim under the status bar */
-@media (max-width:759px) { body:has(> .sheet.open) > :is(.top, #pausedbar, #list, .fab) { display:none; } }
-/* phones: the chat fills exactly the visible area (app.js tracks visualViewport), so the composer sits on the keyboard and drops back when it closes */
-@media (max-width:759px) { #chat { top:var(--vvt, 0px); bottom:auto; height:var(--vvh, 100%); } }
