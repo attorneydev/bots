@@ -264,15 +264,8 @@ $('text').addEventListener('input', grow);
 // size the chat to the visual viewport instead (app.css, phones only).
 const vv = window.visualViewport;
 if (vv) {
-  const probe = document.createElement('div'); // reads env(safe-area-inset-top) as pixels
-  probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top)';
-  document.body.append(probe);
   const fit = () => {
-    const top = parseFloat(getComputedStyle(probe).paddingTop) || 0, kb = vv.height < innerHeight - 1;
-    // iOS 26 home-screen apps report a viewport short by the top safe area (852 screen, 793 viewport, 59 inset) while
-    // drawing from the screen top, which left an empty band under the composer; add the band back
-    const gap = navigator.standalone && !kb && Math.abs(screen.height - innerHeight - top) < 2 ? top : 0;
-    const st = document.documentElement.style; st.setProperty('--vvh', vv.height + gap + 'px'); st.setProperty('--vvt', vv.offsetTop + 'px');
+    const st = document.documentElement.style; st.setProperty('--vvh', vv.height + 'px'); st.setProperty('--vvt', vv.offsetTop + 'px');
   };
   vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit();
 }
