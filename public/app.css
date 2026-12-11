@@ -337,3 +337,9 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 
 /* phones: an open sheet hides the home list, so nothing shows through around the composer when iOS moves the page for the keyboard */
 @media (max-width:759px) { body:has(> .sheet.open) > :is(.top, #pausedbar, #list, .fab) { display:none; } }
+
+/* swipe-to-reply on touch screens replaces the Reply button */
+.turn { transition:transform .18s ease-out; }
+.turn.swiping { transition:none; }
+.turn.swipe-ready { opacity:.7; }
+@media (hover:none) and (pointer:coarse) { .under .reply { display:none; } }

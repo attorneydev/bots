@@ -7,7 +7,7 @@ const REASON = { unknown_bot: 'Bot not found', paused: 'Paused', queue_full: 'Qu
 
 let lastSig = null; // renderChat skips a rebuild when nothing changed (keeps hook-added inputs and focus)
 let drawn = new Set(), forceEnd = false; // run ids already on screen (no re-animation); scroll to end after own send
-let state = null, cur = null, replyTo = null, es = null, chatTimer = null;
+let state = null, cur = null, replyTo = null, replyLabel = '', es = null, chatTimer = null;
 let files = []; // chat attachments { name, path }; up here because openChat may run (from #bot=) before the attachment code
 
 // ---- Bots list
@@ -58,11 +58,12 @@ function renderList() {
   $('pausedbar').hidden = !state.paused;
   for (const e of state.errors || []) list.append(el('div', 'banner', e.name + ': ' + e.error));
   for (const n of state.notices || []) list.append(el('div', 'banner warn', n));
-  if (!state.bots.length) list.append(el('div', 'empty', 'No bots yet'));
-  const n = state.bots.filter(unread).length; // home-screen icon badge where supported
+  const bots = state.bots.filter(b => b.name !== 'builder'); // the builder opens from "+", not from the list
+  if (!bots.length) list.append(el('div', 'empty', 'No bots yet'));
+  const n = bots.filter(unread).length; // home-screen icon badge where supported
   try { n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); } catch { /* unsupported */ }
   const known = new Map((state.projects || []).map(p => [p.id, { p, bots: [] }])), other = [];
-  for (const b of state.bots) (known.get(b.project)?.bots ?? other).push(b);
+  for (const b of bots) (known.get(b.project)?.bots ?? other).push(b);
   const groups = [...known.values()].filter(g => g.bots.length);
   if (other.length) groups.push({ p: known.size ? { id: '', name: 'Other' } : null, bots: other }); // no header without projects
   const folded = new Set(JSON.parse(localStorage.getItem('bots.folded') || '[]'));
@@ -175,16 +176,40 @@ function toolChip(run) {
 function under(run) {
   const m = el('div', 'under');
   m.append(el('span', null, clock(run.endedAt || run.createdAt) + (run.status === 'done' ? '' : ' · ' + (STATUS[run.status] || run.status))));
-  const r = el('button', 'mini', 'Reply'); r.onclick = () => { replyTo = run.id; showChip(); $('text').focus(); };
+  const r = el('button', 'mini reply', 'Reply'); r.onclick = () => { replyTo = run.id; replyLabel = (run.resultText || '').replace(/[*_`#>|]/g, '').replace(/\s+/g, ' ').slice(0, 60); showChip(); $('text').focus(); };
   m.append(r);
   return m;
 }
 
 function showChip() {
   $('chip').hidden = !replyTo;
-  $('chip').textContent = replyTo ? '↩ Reply: ' + replyTo + ' (tap to cancel)' : '';
+  $('chip').textContent = replyTo ? '↩ ' + (replyLabel || 'Reply') + '…  ✕' : '';
 }
 $('chip').onclick = () => { replyTo = null; showChip(); };
+
+// Touch screens: swipe a bot reply to the right to answer it (the Reply button stays for mouse users, app.css).
+let swipe = null;
+$('msgs').addEventListener('touchstart', (e) => {
+  const turn = e.target.closest('.turn'), btn = turn?.querySelector(':scope > .under .reply');
+  swipe = btn && e.touches.length === 1 && !e.target.closest('table, pre') ? { turn, btn, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, on: null } : null;
+}, { passive: true });
+$('msgs').addEventListener('touchmove', (e) => {
+  if (!swipe) return;
+  const dx = e.touches[0].clientX - swipe.x, dy = e.touches[0].clientY - swipe.y;
+  if (swipe.on === null && Math.abs(dx) + Math.abs(dy) > 10) swipe.on = dx > Math.abs(dy); // a rightward swipe, not a scroll
+  if (!swipe.on) return;
+  swipe.dx = Math.max(0, Math.min(80, dx));
+  swipe.turn.classList.add('swiping'); swipe.turn.classList.toggle('swipe-ready', swipe.dx >= 56);
+  swipe.turn.style.transform = `translateX(${swipe.dx}px)`;
+}, { passive: true });
+const endSwipe = () => {
+  if (!swipe) return;
+  if (swipe.on && swipe.dx >= 56) swipe.btn.click();
+  swipe.turn.classList.remove('swiping', 'swipe-ready'); swipe.turn.style.transform = '';
+  swipe = null;
+};
+$('msgs').addEventListener('touchend', endSwipe);
+$('msgs').addEventListener('touchcancel', endSwipe);
 
 async function loadChat() {
   if (!cur) return;
@@ -221,7 +246,9 @@ function renderChat(d) {
   lastSig = sig;
   const box = $('msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.replaceChildren();
-  const runs = [...d.runs].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
+  // the builder is one bot per session: "+" starts a fresh one and only that session's messages show
+  const since = d.bot.name === 'builder' ? localStorage.getItem('bots.builderSince') || '' : '';
+  const runs = d.runs.filter(r => r.createdAt >= since).sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
   let active = null, live = null, prevDay = null;
   for (const run of runs) {
     if (dayKey(run.createdAt) !== prevDay) { prevDay = dayKey(run.createdAt); box.append(el('div', 'day', dayLabel(run.createdAt))); }
@@ -249,7 +276,7 @@ function renderChat(d) {
     }
     box.append(b);
   }
-  if (!runs.length) box.append(el('div', 'empty', 'No messages yet'));
+  if (!runs.length) box.append(el('div', 'empty', d.bot.name === 'builder' ? 'Describe the bot you want: what it should do, how often, and for which project.' : 'No messages yet'));
   for (const r of d.secretRequests ?? []) box.append(secretCard(d.bot.name, r));
   if (active) stream(active, live); else closeStream();
   $('stop').hidden = !active; $('stop').onclick = active ? () => api(`/runs/${enc(active.bot)}/${enc(active.id)}/stop`, {}).catch(e => alert(e.message)) : null;

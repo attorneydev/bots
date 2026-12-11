@@ -60,7 +60,9 @@ function buildCard(d) {
     det.append(sum, txt);
     kids.push(sect('STARTING FOUNDATION', det));
     const note = el('div', 'banner warn', 'Approving creates the bot with these instructions as its foundation. Read them first.');
-    const btns = el('div', 'btns'); btns.append(go, editBtn);
+    const btns = el('div', 'btns'); const cancel = el('button', 'mini', 'Cancel');
+    cancel.onclick = () => { localStorage.setItem('bots.builderSince', new Date().toISOString()); $('back').click(); }; // ends the session
+    btns.append(go, editBtn, cancel);
     body.replaceChildren(...kids, note, btns, err);
   }
 
@@ -148,5 +150,5 @@ hooks.botMessage.push((run, b) => {
   }
 });
 
-const newBot = () => { nav.openChat('builder'); $('newses').checked = true; };
+const newBot = () => { localStorage.setItem('bots.builderSince', new Date().toISOString()); nav.openChat('builder'); $('newses').checked = true; };
 $('newbot').onclick = newBot;
