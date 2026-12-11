@@ -260,16 +260,6 @@ function renderChat(d) {
 function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
 $('text').addEventListener('input', grow);
 
-// iOS keeps a fixed full-screen sheet at full height under the keyboard and can leave it offset after the keyboard closes;
-// size the chat to the visual viewport instead (app.css, phones only).
-const vv = window.visualViewport;
-if (vv) {
-  const fit = () => {
-    const st = document.documentElement.style; st.setProperty('--vvh', vv.height + 'px'); st.setProperty('--vvt', vv.offsetTop + 'px');
-  };
-  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit();
-}
-
 // Dictation with the platform's own recognizer (Safari: Apple's speech service); the button stays hidden where there is none.
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null;
