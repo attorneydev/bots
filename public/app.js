@@ -100,7 +100,12 @@ function listRow(list, b) {
 $('unpause').onclick = async () => { try { await api('/unpause', {}); } catch (e) { alert(e.message); } loadList(); };
 const split = () => matchMedia('(min-width:900px)').matches; // sidebar + chat side by side
 setInterval(() => { if ((!cur || split()) && !document.hidden) loadList(); }, 10000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkUpdate(); cur ? loadChat() : loadList(); if (cur && split()) loadList(); } });
+// Presence for push: tells the server which chat this screen shows, so that bot does not push. Expires server-side after 45 s.
+const pid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+const presence = () => fetch('/api/push/presence', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: pid, bot: cur && !document.hidden ? cur : null }) }).catch(() => {});
+setInterval(() => { if (cur && !document.hidden) presence(); }, 20000);
+addEventListener('pagehide', presence);
+document.addEventListener('visibilitychange', () => { presence(); if (!document.hidden) { checkUpdate(); cur ? loadChat() : loadList(); if (cur && split()) loadList(); } });
 
 // A home-screen app has no reload button: when the server has a new build (a deploy), reload on coming to the front.
 // Not while a message is half-typed; an open chat reopens through #bot=.
@@ -374,14 +379,14 @@ function openChat(name) {
   if (name === cur && $('chat').classList.contains('open')) { loadChat(); return; } // keep a half-typed message
   cur = name; replyTo = null; lastSig = null; drawn = new Set(); showChip(); const shown = state?.bots.find(x => x.name === name)?.displayName || name; $('ctitle').textContent = shown; $('ctitle').dataset.name = name; paintAvatar($('cav'), shown); $('cstat').replaceChildren();
   $('text').value = ''; grow(); $('newses').checked = false; $('cerr').textContent = ''; files = []; showFiles();
-  $('msgs').replaceChildren(); $('chat').classList.add('open');
+  $('msgs').replaceChildren(); $('chat').classList.add('open'); presence();
   loadChat(); if (state) renderList();
   clearInterval(chatTimer); chatTimer = setInterval(() => { if (cur && !es && !document.hidden) loadChat(); }, 10000);
 }
 nav.openChat = openChat;
 nav.projects = () => state?.projects || [];
 nav.botExists = name => (state?.bots || []).some(b => b.name === name);
-$('back').onclick = () => { cur = null; closeStream(); clearInterval(chatTimer); $('chat').classList.remove('open'); loadList(); };
+$('back').onclick = () => { cur = null; presence(); closeStream(); clearInterval(chatTimer); $('chat').classList.remove('open'); loadList(); };
 
 // ---- attachments: uploaded at once into the bot's read-only upload dir; the message names their paths
 const MAX_FILE = 10 * 1024 * 1024;
@@ -421,6 +426,7 @@ async function addFiles(picked) {
   }
 };
 
+$('send').addEventListener('pointerdown', e => e.preventDefault()); // keep focus in the textarea: the keyboard stays open and the tap is not lost to the layout shift
 $('send').onclick = async () => {
   if (dict.state() !== 'idle') { $('cerr').textContent = 'Dictation is still running: tap the mic to finish it first.'; return; }
   if (files.some(f => !f.path)) { $('cerr').textContent = 'Still uploading…'; return; }

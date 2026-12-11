@@ -55,9 +55,8 @@ says so. `sre` bots run as the operator and get no mirror. A removed path's old 
 ### Push notifications
 
 The server sends Web Push to subscribed devices (`GET /api/push/key`, `POST /api/push/subscribe`, `/unsubscribe`,
-`/test`; at most 20 subscriptions). A push goes out for every bot notification (`bots notify`, and the platform's own: usage-limit hold, night job end,
-failed auto purge, interrupted run), when a run ends in `error`, and when a scheduled or webhook run ends `done` (also when it was resumed after a usage-limit hold or a reboot; the original trigger counts); plain chat runs
-that finish normally do not push. The endpoint must be `https:` on a known
+`/test`; at most 20 subscriptions). A bot whose chat is open and visible on any device does not push (the app reports it with `POST /api/push/presence`; it expires after 45 s without a heartbeat; `/test` always sends). A push goes out for every bot notification (`bots notify`, and the platform's own: usage-limit hold, night job end,
+failed auto purge, interrupted run), and when any run ends `done` or `error`. The push is one line, "New message from <bot>". The endpoint must be `https:` on a known
 push service (Apple, FCM, Mozilla, Windows), otherwise 400. In the app: menu, "Notifications", "Notifications on this device". On
 iPhone the app must first be added to the Home Screen. Network errors, 5xx, 408 and 429 are retried every 60 s and dropped after 24 h; any other 4xx drops the message at once; a
 subscription the push service reports gone (404/410) is removed. `/health` carries `pushOk` (false when the latest

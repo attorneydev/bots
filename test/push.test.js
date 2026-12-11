@@ -252,3 +252,23 @@ test('close during a flush still persists the entries already delivered', async 
   assert.equal(s.calls.length, 1);
   assert.equal(s.read('outbox.jsonl').trim().split('\n').length, 1); // the delivered one is gone from disk
 });
+
+test('presence: a viewed bot does not push, others do; expires; null clears; bad input rejected; test always sends', async () => {
+  const s = setup();
+  const sub = mkSub(); await s.call('POST', ['push', 'subscribe'], sub);
+  const pres = (id, bot) => s.call('POST', ['push', 'presence'], { id, bot });
+  const n = async bot => { const before = s.calls.length; s.fire('notify', { bot, text: 'bot-x', at: 'z' }); await s.f.flush(); return s.calls.length - before; };
+  assert.equal((await pres('client001', 'bot-x')).code, 200);
+  assert.equal(await n('bot-x'), 0);
+  assert.equal(await n('bot-y'), 1);
+  await pres('client002', 'bot-x'); await pres('client001', null); // another device still views x
+  assert.equal(await n('bot-x'), 0);
+  await pres('client002', null);
+  assert.equal(await n('bot-x'), 1);
+  await pres('client001', 'bot-x'); s.advance(44_000); assert.equal(await n('bot-x'), 0);
+  s.advance(2_000); assert.equal(await n('bot-x'), 1); // no heartbeat for 45 s
+  await pres('client001', 'bot-x');
+  const before = s.calls.length; await s.call('POST', ['push', 'test']); await s.f.flush(); assert.equal(s.calls.length - before, 1);
+  for (const b of [{ id: 'client001', bot: 'Bad Name' }, { id: 'client001' }, { id: 'client001', bot: 5 }, { id: '', bot: 'bot-x' }, { id: 'a b', bot: 'bot-x' }, { bot: 'bot-x' }])
+    await assert.rejects(s.call('POST', ['push', 'presence'], b), { status: 400 });
+});
