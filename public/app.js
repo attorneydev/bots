@@ -374,3 +374,16 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 loadList();
 // after every feature script has registered its hooks (builder.js): a cold #bot=... load must see them
 addEventListener('DOMContentLoaded', openFromHash);
+
+// TEMP (remove after the iOS bottom-gap check): viewport numbers in the composer hint
+{
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
+  document.body.append(probe);
+  const hint = document.querySelector('#chat .opts .hint');
+  setInterval(() => {
+    if (!$('chat').classList.contains('open')) return;
+    const cs = getComputedStyle(probe), r = $('chat').getBoundingClientRect(), c = document.querySelector('#chat .composer').getBoundingClientRect();
+    hint.textContent = `ih${innerHeight} vv${Math.round(visualViewport?.height)}/${Math.round(visualViewport?.offsetTop)} sh${screen.height} ch${document.documentElement.clientHeight} sa${parseFloat(cs.paddingTop)}/${parseFloat(cs.paddingBottom)} chat${Math.round(r.top)}-${Math.round(r.bottom)} comp${Math.round(c.bottom)} sa${navigator.standalone ? 'S' : 'B'}`;
+  }, 1000);
+}
