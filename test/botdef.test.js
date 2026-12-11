@@ -33,6 +33,13 @@ test('parseBot project: optional NAME_RE id', () => {
   for (const project of ['Merge', 'a', '../x', 5, '']) assert.throws(() => parseBot('news', { description: 'x', project }), e => e instanceof BotDefError && e.field === 'project');
 });
 
+test('maintainer: boolean, sre only', () => {
+  assert.equal(parseBot('mt', { description: 'x', preset: 'sre', maintainer: true }).maintainer, true);
+  assert.equal(parseBot('mt', { description: 'x' }).maintainer, false);
+  for (const o of [{ maintainer: true }, { preset: 'draft', maintainer: true }, { preset: 'sre', maintainer: 'yes' }])
+    assert.throws(() => parseBot('mt', { description: 'x', ...o }), e => e.field === 'maintainer');
+});
+
 test('parseBot rejects', () => {
   const ok = { description: 'x' };
   const bad = [

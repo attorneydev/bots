@@ -13,6 +13,10 @@ prompt never stops it in an incident. Its protection is guardrails, not a sandbo
 - the run unit makes the vault inaccessible and mounts `BOTS_HOME`, the `_ctl` directory, the `_server` directory, the
   operator's Claude settings, the installed platform (`BOTS_OPT`) and the server's own directory read-only. The bot may
   restart the platform but not change or redeploy it
+- `"maintainer": true` in `bot.json` (only valid with preset `sre`, set on disk by the operator) lifts just the two read-only
+  mounts of the installed platform (`BOTS_OPT`) and the live checkout, so the bot can develop and deploy the platform with
+  `deploy/ship.sh`. Everything else stays: the vault, `BOTS_HOME`, `_ctl`, `_server` and the Claude settings are still
+  inaccessible or read-only, so it cannot edit any bot definition, its own included. No web, builder, profile or `bots` path can set it
 - the OAuth token is passed by file descriptor, not in the environment, so Bash children never see it (this run does not use
   scrub mode, which would cancel `bypassPermissions` and take `sudo` away)
 - it cannot add, change or remove its own schedules (`bots schedule` refuses); the operator sets schedules in `bot.json`

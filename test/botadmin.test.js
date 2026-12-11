@@ -70,7 +70,7 @@ test('create: preset may be omitted (ops) or legacy research (ops)', async () =>
 
 test('create: rejects bad input without running anything', async () => {
   const s = setup();
-  for (const b of [body({ priority: true }), body({ commands: [] }), body({ extra: 1 }), body({ preset: 'draft' }), body({ preset: 'sre' }), body({ name: 'A!' }),
+  for (const b of [body({ priority: true }), body({ commands: [] }), body({ extra: 1 }), body({ preset: 'draft' }), body({ preset: 'sre' }), body({ maintainer: true }), body({ preset: 'sre', maintainer: true }), body({ name: 'A!' }),
     body({ name: '../x' }), body({ name: '_trash' }), body({ name: 'a/b' }), body({ description: 'x'.repeat(300) }), body({ instructions: 'x'.repeat(20001) }), body({ instructions: 5 }), body({ description: '' }), body({ timeoutMin: 999 })]) {
     assert.equal((await s.call('POST', ['bots'], b)).code, 400, JSON.stringify(b).slice(0, 60));
   }

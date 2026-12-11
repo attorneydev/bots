@@ -93,6 +93,13 @@ test('sandboxProps pins the isolation props and their order', () => {
   ]);
 });
 
+test('maintainer sre bot loses only the opt and appDir read-only mounts', () => {
+  const r = b => runArgv({ bot: parseBot('mt', { description: 'x', preset: 'sre', ...b }), run: { unit: 'bots-mt-20261205080910-ab12', sessionId: 's', resume: false, files }, cfg });
+  const m = r({ maintainer: true });
+  for (const p of [`ReadOnlyPaths=${cfg.opt}`, `ReadOnlyPaths=${cfg.appDir}`]) { assert.ok(!m.includes(p), p); assert.ok(r({}).includes(p), p); }
+  for (const p of [`InaccessiblePaths=${cfg.secrets}`, `ReadOnlyPaths=${cfg.home}`, `ReadOnlyPaths=${cfg.ctlDir}`, `ReadOnlyPaths=${cfg.serverDir}`]) assert.ok(m.includes(p), p);
+});
+
 test('sre argv runs as the server user without sandbox props; ops is unchanged', () => {
   const sre = parseBot('oncall', { description: 'x', preset: 'sre' });
   const a = runArgv({ bot: sre, run: { unit: 'bots-oncall-20261205080910-ab12', sessionId: 's', resume: false, files }, cfg });
