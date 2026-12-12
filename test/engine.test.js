@@ -346,6 +346,29 @@ test('reload tolerates a missing home dir', () => {
   assert.equal(t.engine.errors().length, 1);
 });
 
+test('edit of a queued chat run rewrites prompt file and ctxLen; running or unknown is refused; cancel works', async () => {
+  const t = mk({ env: { BOTS_MAX_PARALLEL: '4' } });
+  const a = t.engine.submit('alpha', { trigger: 'chat', prompt: 'one' });
+  const b = t.engine.submit('alpha', { trigger: 'chat', prompt: 'two', context: 'OLDCTX' });
+  await until(() => t.started.length === 1);
+  const pf = id => fs.readFileSync(path.join(t.cfg.data, '_server', 'runs', 'alpha', id + '.prompt'), 'utf8');
+  assert.equal(t.engine.edit('alpha', a.run.id, 'x').ok, false); // already running
+  assert.deepEqual(t.engine.edit('alpha', 'nope', 'x'), { ok: false, reason: 'not_queued' });
+  assert.equal(t.engine.edit('alpha', b.run.id, 'new', 'CTX').ok, true);
+  assert.equal(pf(b.run.id), 'CTX\n\nnew');
+  const v = t.engine.runView('alpha', b.run.id);
+  assert.equal(v.prompt, 'new'); assert.equal(v.ctxLen, 5);
+  t.engine.edit('alpha', b.run.id, 'plain');
+  assert.equal(pf(b.run.id), 'plain'); assert.equal(t.engine.runView('alpha', b.run.id).ctxLen, 0);
+  await t.finish(0);
+  await until(() => t.started.length === 2);
+  assert.equal(t.engine.runView('alpha', b.run.id).prompt, 'plain'); // the live object kept the edit through start
+  const c = t.engine.submit('alpha', { trigger: 'chat', prompt: 'three' });
+  assert.deepEqual(t.engine.stop('alpha', c.run.id), { ok: true }); // cancel a queued message
+  assert.equal(t.status('alpha', c.run.id), 'stopped');
+  await t.idleDone();
+});
+
 test('stop of a queued run keeps the others queued, in order, and does not use breaker slots', async () => {
   const t = mk({ bots: { alpha: { maxRunsPerHour: 6 }, beta: {} }, env: { BOTS_MAX_PARALLEL: '4' } });
   const runs = [0, 1, 2, 3, 4].map(i => t.engine.submit('alpha', { trigger: 'schedule', prompt: 'p' + i }));

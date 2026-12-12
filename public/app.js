@@ -3,11 +3,11 @@ import { $, el, api, enc, when, hooks, nav, icon, avatar, paintAvatar } from './
 import { createDictation } from './dictate.js';
 
 const STATUS = { queued: 'queued', running: 'running…', done: 'done', error: 'error', stopped: 'stopped', interrupted: 'interrupted', gone: 'session gone', limited: 'limit reached' };
-const REASON = { unknown_bot: 'Bot not found', paused: 'Paused', queue_full: 'Queue full', breaker: 'Bot temporarily stopped (hourly run limit reached)', bad_reply: 'Reply target is invalid' };
+const REASON = { unknown_bot: 'Bot not found', paused: 'Paused', queue_full: 'Queue full', breaker: 'Bot temporarily stopped (hourly run limit reached)', bad_reply: 'Reply target is invalid', not_queued: 'That message has already started' };
 
 let lastSig = null; // renderChat skips a rebuild when nothing changed (keeps hook-added inputs and focus)
 let drawn = new Set(), forceEnd = false; // run ids already on screen (no re-animation); scroll to end after own send
-let state = null, cur = null, replyTo = null, replyLabel = '', es = null, chatTimer = null;
+let state = null, cur = null, editId = null, replyTo = null, replyLabel = '', es = null, chatTimer = null;
 let files = []; // chat attachments { name, path }; up here because openChat may run (from #bot=) before the attachment code
 
 // ---- Bots list
@@ -243,11 +243,22 @@ function under(run) {
   return m;
 }
 
-function showChip() {
-  $('chip').hidden = !replyTo;
-  $('chip').textContent = replyTo ? '↩ ' + (replyLabel || 'Reply') + '…  ✕' : '';
+// Under an owner message: the time, and while it is still queued, Edit and Cancel.
+function queuedUnder(run, q) {
+  const m = el('div', 'under', clock(run.createdAt) + (q ? ' · Queued' : ''));
+  if (!q) return m;
+  const ed = el('button', 'mini qedit', 'Edit'), cn = el('button', 'mini qcancel', 'Cancel');
+  ed.onclick = () => { editId = run.id; replyTo = null; $('text').value = run.prompt; grow(); showChip(); $('text').focus(); };
+  cn.onclick = () => { if (editId === run.id) { editId = null; showChip(); } api(`/runs/${enc(run.bot)}/${enc(run.id)}/stop`, {}).then(loadChat).catch(e => alert(REASON[e.message] || e.message)); };
+  m.append(ed, cn);
+  return m;
 }
-$('chip').onclick = () => { replyTo = null; showChip(); };
+
+function showChip() {
+  $('chip').hidden = !replyTo && !editId;
+  $('chip').textContent = editId ? 'Editing queued message  ✕' : replyTo ? '↩ ' + (replyLabel || 'Reply') + '…  ✕' : '';
+}
+$('chip').onclick = () => { if (editId) { editId = null; $('text').value = ''; grow(); } else replyTo = null; showChip(); };
 
 // Touch screens: swipe a bot reply to the right to answer it (the Reply button stays for mouse users, app.css).
 let swipe = null;
@@ -320,7 +331,7 @@ function renderChat(d) {
     // a run the owner did not type (schedule, night job, ...) shows only its reply, under a small label
     const q = run.status === 'queued'; // queued: no bot turn yet, the status sits under the owner's message
     if (run.trigger && run.trigger !== 'user' && run.trigger !== 'chat') box.append(el('div', 'day auto' + fresh, (run.trigger === 'schedule' ? 'Scheduled' : run.trigger) + ' · ' + clock(run.createdAt) + (q ? ' · queued' : '')));
-    else { const u = el('div', 'under', clock(run.createdAt) + (q ? ' · Queued' : '')); u.title = full(run.createdAt); me.append(el('div', 'bubble', run.prompt), u); box.append(me); }
+    else { const u = queuedUnder(run, q); u.title = full(run.createdAt); me.append(el('div', 'bubble', run.prompt), u); box.append(me); }
     if (q) { active ||= run; continue; } // Stop still works; the next poll (no stream open) sees it running
     const b = el('div', 'turn' + fresh);
     if (run.status === 'running') {
@@ -415,7 +426,7 @@ function openChat(name) {
   for (const s of document.querySelectorAll('.sheet.open')) if (s.id !== 'chat') s.classList.remove('open');
   if (name === cur && $('chat').classList.contains('open')) { loadChat(); return; } // keep a half-typed message
   flushDraft(); rememberScroll(); restoreTop = scrollPos.get(name) ?? null; unseen = false;
-  cur = name; replyTo = null; lastSig = null; drawn = new Set(); showChip(); const shown = state?.bots.find(x => x.name === name)?.displayName || name; $('ctitle').textContent = shown; $('ctitle').dataset.name = name; paintAvatar($('cav'), shown); $('cstat').replaceChildren();
+  cur = name; replyTo = null; editId = null; lastSig = null; drawn = new Set(); showChip(); const shown = state?.bots.find(x => x.name === name)?.displayName || name; $('ctitle').textContent = shown; $('ctitle').dataset.name = name; paintAvatar($('cav'), shown); $('cstat').replaceChildren();
   let d = ''; try { d = localStorage.getItem(draftKey(name)) || ''; } catch { /* blocked */ }
   $('text').value = d; grow(); $('newses').checked = false; $('cerr').textContent = ''; files = []; showFiles();
   $('msgs').replaceChildren(); $('chat').classList.add('open'); presence();
@@ -505,6 +516,12 @@ $('send').onclick = async () => {
   let text = $('text').value.trim();
   if (files.length) text = (text ? text + '\n\n' : '') + 'Attached (read with the Read tool; deleted after 7 days, copy what you need to keep):\n' + files.map(f => `- ${f.path}`).join('\n');
   if (!text) return;
+  if (editId) { // one send path: while editing a queued message, Send saves the text instead of sending a new one
+    $('send').disabled = true; $('cerr').textContent = '';
+    try { await api(`/runs/${enc(cur)}/${enc(editId)}/edit`, { text }); } catch (e) { $('cerr').textContent = 'Error: ' + (e.message === 'not_queued' ? REASON.not_queued : e.message); }
+    if (!$('cerr').textContent || $('cerr').textContent.includes('already started')) { editId = null; $('text').value = ''; grow(); showChip(); files = []; showFiles(); try { await loadChat(); } catch { /* next poll */ } }
+    $('send').disabled = false; return;
+  }
   const body = { text };
   if (replyTo) body.replyTo = replyTo;
   if ($('newses').checked) body.newSession = true;
