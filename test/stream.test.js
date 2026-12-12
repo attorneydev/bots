@@ -125,17 +125,19 @@ test('toolSummary: plain lines per tool', async () => {
 
 test('subagents: parallel cards from Task/Agent calls, their steps stay out of the lead, old runs give none', () => {
   const A = (c, parent, t) => L({ type: 'assistant', parent_tool_use_id: parent, timestamp: t, message: { content: c } });
-  const R = (id, err, parent, t) => L({ type: 'user', parent_tool_use_id: parent, timestamp: t, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'x', is_error: err }] } });
+  const R = (id, err, parent, t, txt) => L({ type: 'user', parent_tool_use_id: parent, timestamp: t, message: { content: [{ type: 'tool_result', tool_use_id: id, content: txt ?? 'x', is_error: err }] } });
   const ev = parseAll(
     A([{ type: 'tool_use', id: 'a', name: 'Agent', input: { subagent_type: 'coder', description: 'Fix it', prompt: 'p' } }, { type: 'tool_use', id: 'b', name: 'Task', input: { subagent_type: 'reviewer', description: 'Review it' } }], null, '2026-12-11T10:00:00.000Z') +
     A([{ type: 'tool_use', id: 'a1', name: 'Read', input: { file_path: '/x/unit.js' } }], 'a', '2026-12-11T10:00:05.000Z') +
     R('a1', false, 'a') +
     A([{ type: 'tool_use', id: 'a2', name: 'Bash', input: { description: 'Running npm test' } }], 'a') +
-    R('a', false, null, '2026-12-11T10:00:30.000Z') +
+    R('a', false, null, '2026-12-11T10:00:30.000Z', '  The fix is\n\ncommitted.  ') +
     A([{ type: 'tool_use', id: 'z', name: 'Bash', input: {} }], null));
   const s = subagents(ev);
   assert.equal(s.length, 2);
-  assert.deepEqual(s[0], { id: 'a', type: 'coder', description: 'Fix it', status: 'done', steps: 2, lastStep: 'Running npm test', startedAt: Date.parse('2026-12-11T10:00:00Z'), endedAt: Date.parse('2026-12-11T10:00:30Z') });
+  assert.deepEqual(s[0], { id: 'a', type: 'coder', description: 'Fix it', status: 'done', steps: 2, lastStep: 'Running npm test', startedAt: Date.parse('2026-12-11T10:00:00Z'), endedAt: Date.parse('2026-12-11T10:00:30Z'), summary: 'The fix is committed.' });
+  assert.equal(s[1].summary, '');
+  assert.equal(subagents(parseAll(A([{ type: 'tool_use', id: 'q', name: 'Agent', input: {} }]) + R('q', true, null, null, 'boom ' + 'y'.repeat(900)))).at(0).summary.length, 500);
   assert.equal(s[1].status, 'running');
   assert.equal(s[1].steps, 0);
   assert.equal(subagents(parseAll(R('b', true, null))).length, 0);

@@ -138,30 +138,45 @@ function addEvent(box, e, chat = false) {
   else if (e.type === 'result' && e.isError) box.append(el('div', 'line err', 'error: ' + (e.text || e.subtype)));
 }
 
-// Sub-agents: one small card each (status, current step, step count, time). The live bubble keeps them first; a finished reply folds them into one row.
+// Sub-agents: one task row each (avatar with status dot, title, current step or report start, status and time). Tap a row for its details.
+// The live bubble keeps them first; a finished reply folds them into one "n sub-agents" row.
 const clockText = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : s + ' s'; };
-function subCard(a) {
-  const c = el('div', 'subcard ' + a.status), state = a.status === 'running' ? el('i', 'subspin') : icon(a.status === 'done' ? 'check' : 'plus', 13);
-  state.classList.add('substate');
-  const head = el('div', 'subh'), time = el('span', 'subtime'), line = el('div', 'subl');
-  head.append(state, el('b', null, a.type || 'agent'), el('span', 'subd', a.description || ''), time);
-  line.textContent = a.status === 'failed' ? 'Failed' : a.status === 'done' ? 'Done' : a.lastStep || 'Starting';
-  if (a.steps) line.textContent += ' · ' + a.steps + (a.steps === 1 ? ' step' : ' steps');
+const hhmm = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+const STATE = { running: 'Running', done: 'Finished', failed: 'Failed' };
+const subOpen = new Set(); // ids of rows the reader unfolded; live updates rebuild the rows and keep them open
+function subItem(a) {
+  const item = el('div', 'subitem ' + a.status), btn = el('button', 'subbtn'), av = el('span', 'subav'), mid = el('span', 'submid'), end = el('span', 'subend');
+  const title = el('span', 'subtitle', a.description || a.type || 'Sub-agent'), line = el('span', 'subline');
+  const time = el('span', 'subtime'), det = el('div', 'subdet');
+  av.append(icon('spark', 17), el('i', a.status === 'running' ? 'subdot subpulse' : 'subdot'));
+  if (a.status === 'running') av.prepend(el('i', 'subring'));
+  line.textContent = a.status === 'running' ? a.lastStep || 'Starting' : a.summary || STATE[a.status] || '';
+  const sr = el('span', 'subsr', (STATE[a.status] || '') + ': ');
+  mid.append(title, line);
   const tick = () => {
-    if (!a.startedAt) return;
-    time.textContent = clockText((a.endedAt ?? Date.now()) - a.startedAt);
-    if (a.status !== 'running' || !c.isConnected) clearInterval(timer);
+    if (!a.startedAt && a.status === 'running') return;
+    time.textContent = a.status === 'running' ? 'Running · ' + clockText(Date.now() - a.startedAt) : (STATE[a.status] || '') + (a.endedAt ? ' ' + hhmm(a.endedAt) : '');
+    if (a.status !== 'running' || !item.isConnected) clearInterval(timer);
   };
-  const timer = a.status === 'running' ? setInterval(tick, 1000) : null; tick();
-  c.append(head, line);
-  return c;
+  const timer = a.status === 'running' ? setInterval(tick, 1000) : null; time.textContent = STATE[a.status] || ''; tick();
+  if (a.status === 'running') time.setAttribute('aria-hidden', 'true'); // ticking every second would be read out again and again
+  end.append(time, icon('chev', 13));
+  btn.append(av, mid, end); btn.prepend(sr);
+  const facts = [a.type && ['Type', a.type], ['Steps', String(a.steps ?? 0)], a.startedAt && ['Duration', clockText((a.endedAt ?? Date.now()) - a.startedAt)]].filter(Boolean);
+  const dl = el('dl', 'subfacts'); for (const [k, v] of facts) dl.append(el('dt', null, k), el('dd', null, v));
+  det.append(dl);
+  if (a.summary) det.append(el('p', 'subreport', a.summary));
+  const sync = () => { const o = subOpen.has(a.id); det.hidden = !o; btn.setAttribute('aria-expanded', String(o)); };
+  btn.onclick = () => { subOpen.has(a.id) ? subOpen.delete(a.id) : subOpen.add(a.id); sync(); };
+  sync(); item.append(btn, det);
+  return item;
 }
 function subCards(box, list) {
   let w = box.querySelector(':scope > .subs');
   if (!w) { w = el('div', 'subs'); box.prepend(w); }
-  w.replaceChildren(...list.map(subCard));
+  w.replaceChildren(...list.map(subItem));
 }
-// Finished reply: "2 sub-agents" row, unfolds to the cards (the run record keeps them).
+// Finished reply: "2 sub-agents" row, unfolds to the task rows (the run record keeps them).
 function subRow(run) {
   const list = run.subagents ?? [];
   if (!list.length) return null;
@@ -169,7 +184,7 @@ function subRow(run) {
   const txt = list.length + (list.length === 1 ? ' sub-agent' : ' sub-agents');
   b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-label', 'Show sub-agents: ' + txt);
   b.append(icon('spark', 14), txt, icon('chev', 12));
-  box.hidden = true; box.append(...list.map(subCard));
+  box.hidden = true; box.append(...list.map(subItem));
   b.onclick = () => { box.hidden = !box.hidden; b.setAttribute('aria-expanded', String(!box.hidden)); };
   wrap.append(b, box);
   return wrap;
