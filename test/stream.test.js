@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createParser, parseAll, outcome, subagents } from '../lib/stream.js';
+import { createParser, parseAll, outcome, subagents, lite } from '../lib/stream.js';
 
 const L = (o) => JSON.stringify(o) + '\n';
 const SID = '8784e58b-1111-2222-3333-444455556666';
@@ -135,10 +135,48 @@ test('subagents: parallel cards from Task/Agent calls, their steps stay out of t
     A([{ type: 'tool_use', id: 'z', name: 'Bash', input: {} }], null));
   const s = subagents(ev);
   assert.equal(s.length, 2);
-  assert.deepEqual(s[0], { id: 'a', type: 'coder', description: 'Fix it', status: 'done', steps: 2, lastStep: 'Running npm test', startedAt: Date.parse('2026-12-11T10:00:00Z'), endedAt: Date.parse('2026-12-11T10:00:30Z') });
+  assert.deepEqual(lite(s)[0], { id: 'a', type: 'coder', description: 'Fix it', status: 'done', steps: 2, lastStep: 'Running npm test', startedAt: Date.parse('2026-12-11T10:00:00Z'), endedAt: Date.parse('2026-12-11T10:00:30Z') });
   assert.equal(s[1].status, 'running');
   assert.equal(s[1].steps, 0);
   assert.equal(subagents(parseAll(R('b', true, null))).length, 0);
   assert.equal(subagents(parseAll(A([{ type: 'tool_use', id: 'q', name: 'Agent', input: {} }]) + R('q', true))).at(0).status, 'failed');
   assert.deepEqual(subagents(parseAll(FIXTURE)), []);
+});
+
+test('subagents: background agent stays running after the ACK until its task_notification; result and stepList', () => {
+  const A = (c, parent, t) => L({ type: 'assistant', parent_tool_use_id: parent, timestamp: t, message: { content: c } });
+  const R = (id, content, parent, t) => L({ type: 'user', parent_tool_use_id: parent, timestamp: t, message: { content: [{ type: 'tool_result', tool_use_id: id, content }] } });
+  const S = (o) => L({ type: 'system', ...o });
+  const head = A([{ type: 'tool_use', id: 'bg', name: 'Agent', input: { subagent_type: 'coder', description: 'Slow', run_in_background: true } },
+    { type: 'tool_use', id: 'fg', name: 'Agent', input: { subagent_type: 'reviewer', description: 'Quick' } }], null, '2026-12-11T10:00:00.000Z') +
+    S({ subtype: 'task_started', task_id: 'T1', tool_use_id: 'bg', is_backgrounded: true, description: 'Slow' }) +
+    R('bg', 'Async agent launched', null, '2026-12-11T10:00:01.000Z') +
+    A([{ type: 'tool_use', id: 's1', name: 'Bash', input: { description: 'Running tests' } }], 'bg', '2026-12-11T10:00:05.000Z') +
+    R('s1', 'boom', 'bg') +
+    R('fg', 'y'.repeat(5000), null, '2026-12-11T10:00:20.000Z') +
+    S({ subtype: 'task_progress', task_id: 'T1', tool_use_id: 'bg', description: 'Reading x', usage: { tool_uses: 3 } }) +
+    S({ subtype: 'task_updated', task_id: 'T1', patch: { status: 'completed' } });
+  let s = subagents(parseAll(head));
+  assert.equal(s[0].status, 'running');
+  assert.equal(s[0].steps, 3);
+  assert.equal(s[0].lastStep, 'Reading x');
+  assert.deepEqual(s[0].stepList, [{ tool: 'Bash', summary: 'Running tests', at: Date.parse('2026-12-11T10:00:05Z'), ok: true }]);
+  assert.equal(s[1].status, 'done');
+  assert.equal(s[1].result.length, 4000);
+  s = subagents(parseAll(head + S({ subtype: 'task_notification', task_id: 'T1', tool_use_id: 'bg', status: 'completed', summary: 'all done' })));
+  assert.equal(s[0].status, 'done');
+  assert.equal(s[0].result, 'all done');
+  s = subagents(parseAll(head + S({ subtype: 'task_notification', task_id: 'T1', tool_use_id: 'bg', status: 'stopped', summary: 'x' })));
+  assert.equal(s[0].status, 'failed');
+  assert.deepEqual(Object.keys(lite(s, true)[0]).includes('stepList'), false);
+});
+
+test('tool events: short fields unchanged, long copies only when longer', () => {
+  const ev = parseAll(L({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'x', name: 'Bash', input: { command: 'c'.repeat(3000) } }] } }) +
+    L({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'x', content: 'r'.repeat(6000) }, { type: 'tool_result', tool_use_id: 'y', content: 'ok' }] } }));
+  assert.equal(ev[0].input.length, 200);
+  assert.equal(ev[0].inputFull.length, 2000);
+  assert.equal(ev[1].text.length, 500);
+  assert.equal(ev[1].resultFull.length, 4000);
+  assert.ok(!('resultFull' in ev[2]));
 });
