@@ -15,7 +15,7 @@ export async function api(path, body) {
 // Inline SVG icons (24x24 grid). [paths, stroke width, filled?]
 const ICONS = {
   back: ['M15 5l-7 7 7 7', 2], chev: ['M9 6l6 6-6 6', 2.4], dots: ['M5 12h.01M12 12h.01M19 12h.01', 3.6],
-  send: ['M12 19V5M5 12l7-7 7 7', 2.4], stop: ['M8 5h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z', 0, 1],
+  down: ['M12 5v14M5 12l7 7 7-7', 2.4], send: ['M12 19V5M5 12l7-7 7 7', 2.4], stop: ['M8 5h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z', 0, 1],
   plus: ['M12 5v14M5 12h14', 2.4], pause: ['M8 5v14M16 5v14', 3.4], play: ['M7 4.5v15l12-7.5z', 0, 1],
   clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', 2], check: ['M5 12.5l4.5 4.5L19 7.5', 2.4],
   tool: ['M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-2.4z', 2],
