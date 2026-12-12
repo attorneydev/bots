@@ -120,20 +120,52 @@ async function checkUpdate() {
 checkUpdate();
 
 // ---- events (shared by live stream and run detail)
+// Live status line (shimmering): the latest tool step, or the bot's newest words when they are newer than the last tool call.
+function setDoing(box, text) {
+  let d = box.querySelector(':scope > .doing');
+  if (!d) { d = el('div', 'doing'); d.setAttribute('role', 'status'); }
+  d.textContent = text; box.append(d);
+}
+// First **bold heading** or first sentence of a text chunk, markdown stripped, max 120 chars.
+function thought(text) {
+  const s = String(text || '').trim(), h = s.match(/\*\*([^*\n]+)\*\*/);
+  let t = h ? h[1] : s.split(/\n/).map(x => x.trim()).find(x => x && !/^```/.test(x)) || '';
+  if (!h) t = t.replace(/^(#+|[-*>]|\d+\.)\s+/, '').replace(/([.!?])\s.*$/, '$1');
+  t = t.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~#]/g, '').replace(/\s+/g, ' ').trim();
+  return t.length > 120 ? t.slice(0, 119).trimEnd() + '…' : t;
+}
+// One shared 1 s ticker for all elapsed-time text: data-since (ISO or ms), optional data-until, data-pre prefix. Stops when none are on screen or the page is hidden.
+const dur = ms => { const s = Math.max(0, Math.round(ms / 1000)), p = n => String(n).padStart(2, '0');
+  return s >= 3600 ? `${Math.floor(s / 3600)}h ${p(Math.floor(s / 60) % 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${p(s % 60)}s` : s + 's'; };
+const tms = v => /^\d+$/.test(v) ? +v : Date.parse(v);
+let tickTimer = null;
+function tickAll() {
+  const els = document.querySelectorAll('[data-since]');
+  if (!els.length || document.hidden) { clearInterval(tickTimer); tickTimer = null; return; }
+  for (const x of els) { const a = tms(x.dataset.since); if (a) x.textContent = (x.dataset.pre || '') + dur((x.dataset.until ? tms(x.dataset.until) : Date.now()) - a); }
+}
+function ticker() { tickAll(); if (!tickTimer && !document.hidden && document.querySelector('[data-since]')) tickTimer = setInterval(tickAll, 1000); }
+function timed(tag, cls, since, pre, until) { const x = el(tag, cls); x.dataset.since = String(since); x.dataset.pre = pre; if (until) x.dataset.until = String(until); return x; }
+document.addEventListener('visibilitychange', ticker);
 function addEvent(box, e, chat = false) {
   if (chat && e.type === 'subagents') return subCards(box, e.list);
   if (chat && e.parent) return; // a sub-agent's own steps show on its card, not as the lead's line
   if (chat && e.type === 'tool_result') return; // commands and their output only in the run detail
   if (chat && e.type === 'tool' && e.agent) return; // the card says it
+  if (chat && e.type !== 'api_error' && e.type !== 'init') box.querySelector(':scope > .apierr')?.remove(); // progress after an API error: it recovered
+  if (chat && e.type === 'api_error') { // the run keeps going (the CLI retries); say so
+    let w = box.querySelector(':scope > .apierr');
+    if (!w) { w = el('div', 'line apierr'); w.setAttribute('role', 'status'); box.append(w); }
+    w.textContent = 'API error, retrying… ' + (e.error || ''); return;
+  }
   if (chat && e.type === 'tool') { // one plain line about what the bot is doing, replaced as it goes
-    let d = box.querySelector(':scope > .doing');
-    if (!d) { d = el('div', 'doing'); d.setAttribute('role', 'status'); box.append(d); }
-    d.textContent = e.summary || e.name; box.append(d); return;
+    box.lastText = false; setDoing(box, e.summary || e.name); return;
   }
   if (e.type === 'text') {
-    let t = box.lastElementChild;
-    if (!t || !t.classList.contains('txt')) { t = el('div', 'txt'); t.raw = ''; box.append(t); }
+    let t = chat ? (box.lastText ? box.lastTxt : null) : box.lastElementChild;
+    if (!t || !t.classList.contains('txt')) { t = el('div', 'txt'); t.raw = ''; const d = chat && box.querySelector(':scope > .doing'); d ? box.insertBefore(t, d) : box.append(t); }
     t.raw += (t.raw ? '\n\n' : '') + e.text; t.innerHTML = renderMarkdown(t.raw); // renderMarkdown escapes first
+    if (chat) { box.lastText = true; box.lastTxt = t; const th = thought(e.text); if (th) setDoing(box, th); }
   } else if (e.type === 'tool') box.append(el('div', 'line', '▸ ' + e.name + ' ' + e.input));
   else if (e.type === 'tool_result') box.append(el('div', 'line' + (e.isError ? ' err' : ''), '◂ ' + e.text.replace(/\s+/g, ' ').slice(0, 160)));
   else if (e.type === 'result' && e.isError) box.append(el('div', 'line err', 'error: ' + (e.text || e.subtype)));
@@ -141,8 +173,6 @@ function addEvent(box, e, chat = false) {
 
 // Sub-agents: one task row each (avatar with status dot, title, current step or report start, status and time). Tap a row for its details.
 // The live bubble keeps them first; a finished reply folds them into one "n sub-agents" row.
-const clockText = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : s + ' s'; };
-const hhmm = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 const STATE = { running: 'Running', done: 'Finished', failed: 'Failed' };
 const subOpen = new Set(); // ids of rows the reader unfolded; live updates rebuild the rows and keep them open
 function subItem(a) {
@@ -154,16 +184,15 @@ function subItem(a) {
   line.textContent = a.status === 'running' ? a.lastStep || 'Starting' : a.summary || STATE[a.status] || '';
   const sr = el('span', 'subsr', (STATE[a.status] || '') + ': ');
   mid.append(title, line);
-  const tick = () => {
-    if (!a.startedAt && a.status === 'running') return;
-    time.textContent = a.status === 'running' ? 'Running · ' + clockText(Date.now() - a.startedAt) : (STATE[a.status] || '') + (a.endedAt ? ' ' + hhmm(a.endedAt) : '');
-    if (a.status !== 'running' || !item.isConnected) clearInterval(timer);
-  };
-  const timer = a.status === 'running' ? setInterval(tick, 1000) : null; time.textContent = STATE[a.status] || ''; tick();
+  if (a.startedAt) { // shared ticker (data-since) drives the text
+    const x = timed('span', 'subtime', a.startedAt, a.status === 'running' ? 'Running ' : a.status === 'failed' ? 'Failed after ' : 'Completed in ', a.status === 'running' ? '' : a.endedAt);
+    time.dataset.since = x.dataset.since; time.dataset.pre = x.dataset.pre; if (x.dataset.until) time.dataset.until = x.dataset.until;
+  }
+  time.textContent = STATE[a.status] || '';
   if (a.status === 'running') time.setAttribute('aria-hidden', 'true'); // ticking every second would be read out again and again
   end.append(time, icon('chev', 13));
   btn.append(av, mid, end); btn.prepend(sr);
-  const facts = [a.type && ['Type', a.type], ['Steps', String(a.steps ?? 0)], a.startedAt && ['Duration', clockText((a.endedAt ?? Date.now()) - a.startedAt)]].filter(Boolean);
+  const facts = [a.type && ['Type', a.type], ['Steps', String(a.steps ?? 0)], a.startedAt && ['Duration', dur((a.endedAt ?? Date.now()) - a.startedAt)]].filter(Boolean);
   const dl = el('dl', 'subfacts'); for (const [k, v] of facts) dl.append(el('dt', null, k), el('dd', null, v));
   det.append(dl);
   if (a.summary) det.append(el('p', 'subreport', a.summary));
@@ -175,7 +204,7 @@ function subItem(a) {
 function subCards(box, list) {
   let w = box.querySelector(':scope > .subs');
   if (!w) { w = el('div', 'subs'); box.prepend(w); }
-  w.replaceChildren(...list.map(subItem));
+  w.replaceChildren(...list.map(subItem)); ticker();
 }
 // Finished reply: "2 sub-agents" row, unfolds to the task rows (the run record keeps them).
 function subRow(run) {
@@ -185,7 +214,7 @@ function subRow(run) {
   const txt = list.length + (list.length === 1 ? ' sub-agent' : ' sub-agents');
   b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-label', 'Show sub-agents: ' + txt);
   b.append(icon('spark', 14), txt, icon('chev', 12));
-  box.hidden = true; box.append(...list.map(subItem));
+  box.hidden = true; box.append(...list.map(subItem)); ticker();
   b.onclick = () => { box.hidden = !box.hidden; b.setAttribute('aria-expanded', String(!box.hidden)); };
   wrap.append(b, box);
   return wrap;
@@ -337,7 +366,7 @@ function renderChat(d) {
     if (run.status === 'running') {
       const lv = el('div', 'bubble bot live'), dots = el('div', 'typing');
       dots.setAttribute('role', 'status'); dots.setAttribute('aria-label', 'Bot is typing'); dots.append(el('i'), el('i'), el('i'));
-      b.append(lv, dots, el('div', 'under', STATUS.running));
+      b.append(lv, dots, timed('div', 'under', run.startedAt || run.createdAt, 'Working '));
       if (!active || active.status !== 'running') { active = run; live = lv; }
     }
     else {
@@ -354,6 +383,7 @@ function renderChat(d) {
   if (!runs.length) box.append(el('div', 'empty', d.bot.name === 'builder' ? 'Describe the bot you want: what it should do, how often, and for which project.' : 'No messages yet'));
   for (const r of d.secretRequests ?? []) box.append(secretCard(d.bot.name, r));
   if (live) stream(active, live); else closeStream();
+  ticker();
   $('stop').hidden = !active; $('stop').onclick = active ? () => api(`/runs/${enc(active.bot)}/${enc(active.id)}/stop`, {}).catch(e => alert(e.message)) : null;
   for (const bub of box.querySelectorAll('.bubble:not(.live)')) hug(bub);
   if (restoreTop != null && runs.length) { box.scrollTop = restoreTop; restoreTop = null; }

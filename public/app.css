@@ -331,6 +331,10 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 /* live bubble: what the bot is doing right now */
 .bubble .doing { font-size:13px; color:var(--mut); font-style:italic; margin-top:6px; }
 .bubble .doing:first-child { margin-top:0; }
+.bubble .doing { background:linear-gradient(90deg,var(--mut) 0%,var(--mut) 40%,var(--fg) 50%,var(--mut) 60%,var(--mut) 100%) 100% 0/250% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; animation:doingsweep 2.4s linear infinite; }
+@keyframes doingsweep { to { background-position:0 0; } }
+@media (prefers-reduced-motion:reduce) { .bubble .doing { animation:none; background:none; color:var(--mut); } }
+.bubble .apierr { color:var(--dng-fg); }
 
 /* steps unfolded under a reply's chip */
 .steps { margin:6px 0 4px; padding:8px 12px; border-left:2px solid var(--line); display:flex; flex-direction:column; gap:4px; }
