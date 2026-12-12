@@ -56,20 +56,19 @@ textarea.instr { min-height:60vh; font-family:ui-monospace, monospace; font-size
 input::placeholder, textarea::placeholder { color:var(--faint); }
 
 /* home */
-.top { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; padding:calc(14px + var(--toppad)) 8px 12px 20px; }
+.top { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:4px; padding:calc(14px + var(--toppad)) 8px 12px 20px; }
 .top #more { justify-self:end; }
 #pausedbar { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 #pausedbar button { min-height:34px; height:34px; font-size:13px; padding:0 12px; flex:none; }
 h1 { font:600 30px/1 var(--head); letter-spacing:-.02em; margin:0; }
-#mon { min-height:44px; display:flex; align-items:center; min-width:0; }
+#mon { min-height:44px; display:flex; align-items:center; justify-content:center; min-width:0; }
 @media (max-width:440px) { .top h1 { font-size:26px; } .top { gap:10px; padding-left:16px; } }
 .fab { position:fixed; right:max(20px, calc((100vw - 720px) / 2 + 20px)); bottom:calc(env(safe-area-inset-bottom) + 20px); z-index:3; width:56px; height:56px; padding:0; border-radius:50%;
   box-shadow:0 8px 24px rgba(0,0,0,.6); }
-.top .mon { display:grid; grid-template-columns:repeat(3, auto); align-items:center; gap:2px 10px; font-size:10.5px; line-height:1.3;
-  padding:0 2px; color:var(--mut); font-variant-numeric:tabular-nums; white-space:nowrap; }
-.top .mon span { display:flex; align-items:center; gap:3px; }
+.top .mon { display:flex; align-items:center; gap:5px; font-size:10px; line-height:1.3;
+  padding:0; color:var(--mut); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.top .mon span { display:flex; align-items:center; gap:2px; }
 .mon em { font-style:normal; color:var(--faint); }
-.top .mon .net { grid-column:span 2; } .mon em.up { margin-left:6px; }
 .mon b { color:var(--fg); font-weight:500; }
 .mon.stale { opacity:.45; }
 .dot { width:7px; height:7px; border-radius:50%; background:var(--run); flex:none; }
@@ -304,6 +303,8 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
   body::before { content:""; position:fixed; left:0; top:0; bottom:0; width:var(--side); border-right:1px solid var(--line3); z-index:0; pointer-events:none; }
   .top, #pausedbar, #list { max-width:none; margin:0; position:relative; }
   .top { position:sticky; top:0; z-index:2; background:var(--bg); }
+  /* the sidebar is only 340-360px wide: a smaller title and tighter monitor row keep worst-case readings ("CPU 100% RAM 38.9/39G 100°C Disk 100%") clear of title and gear */
+  .top { padding-left:16px; } .top h1 { font-size:26px; } .top .mon { font-size:9.5px; gap:3px; } .top .mon span { gap:1px; }
   .fab { right:auto; left:calc(var(--side) - 76px); }
   .brow.sel { background:var(--surface); }
   #chat { display:flex; flex-direction:column; overflow:hidden; left:var(--side); z-index:1; }
