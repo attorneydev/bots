@@ -62,6 +62,7 @@ const engine = {
     if (o.prompt === 'badreply') return { ok: false, reason: 'bad_reply' };
     return { ok: true, run: { id: 'r1' } };
   },
+  edit: (b, id, text, ctx) => (id === live.id ? { ok: false, reason: 'not_queued' } : { ok: true, run: { id, prompt: text, ctx } }),
   stop: (b, id) => (id === live.id ? { ok: true } : { ok: false, reason: 'unknown_run' }),
   pause: n => calls.push(['pause', n]), unpause: () => {}, pauseAll: () => calls.push(['pauseAll']), unpauseAll: () => {},
   notifications: ({ limit }) => [{ bot: 'news', text: 'n', at: String(limit) }],
@@ -169,6 +170,15 @@ test('pause, bots, runs list, notifications, stop', async () => {
   assert.equal((await req('GET', '/api/notifications?limit=3')).json()[0].at, '3');
   assert.equal((await post(`/api/runs/news/${live.id}/stop`, {})).status, 200);
   assert.equal((await post(`/api/runs/news/${done.id}/stop`, {})).status, 404);
+});
+
+test('edit queued run: validation, 409 when not queued, ctx passed', async () => {
+  assert.equal((await post(`/api/runs/news/${done.id}/edit`, { text: '  ' })).status, 400);
+  assert.equal((await post(`/api/runs/news/${done.id}/edit`, {})).status, 400);
+  assert.equal((await post(`/api/runs/news/${live.id}/edit`, { text: 'x' })).status, 409);
+  const r = await post(`/api/runs/news/${done.id}/edit`, { text: 'ask @other' });
+  assert.equal(r.status, 200); assert.equal(r.json().run.ctx, 'CTX');
+  assert.equal((await post('/api/runs/news/..%2Fx/edit', { text: 'x' })).status, 404);
 });
 
 test('run detail; id traversal is 404', async () => {
