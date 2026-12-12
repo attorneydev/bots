@@ -17,7 +17,7 @@ function setup(findOut, findSh) {
   fs.mkdirSync(path.join(home, '_trash', 'a1'), { recursive: true });
   const userdb = path.join(d, 'users');
   fs.writeFileSync(userdb, 'bot-a1:x:900:900::/x:/bin/false\n');
-  const env = { ...process.env, BOTS_SUDO: stub, BOTS_HOME: home, BOTS_DATA: data, BOTS_USERDB: userdb };
+  const env = { ...process.env, BOTS_SUDO: stub, BOTS_HOME: home, BOTS_DATA: data, BOTS_SECRETS: path.join(d, 'secrets'), BOTS_OPT: path.join(d, 'opt'), BOTS_USERDB: userdb };
   return { log, home, env };
 }
 const run = (env, ...a) => spawnSync('node', [bin, ...a], { env, encoding: 'utf8' });
