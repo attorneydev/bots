@@ -1,4 +1,4 @@
-// Live server monitor chip in the home header (#mon): CPU, RAM, temp and disk in one row, centered with the title and gear. EventSource only while visible.
+// Live server monitor chip in its own top row of the home header (#mon): CPU, RAM, temp and disk spread across the width. EventSource only while visible.
 const STALE_MS = 3500; // three missed 1 s frames
 
 const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
