@@ -141,10 +141,10 @@ const tms = v => /^\d+$/.test(v) ? +v : Date.parse(v);
 let tickTimer = null;
 function tickAll() {
   const els = document.querySelectorAll('[data-since]');
-  if (!els.length || document.hidden) { clearInterval(tickTimer); tickTimer = null; return; }
+  if (!els.length || document.hidden || !cur) { clearInterval(tickTimer); tickTimer = null; return; }
   for (const x of els) { const a = tms(x.dataset.since); if (a) x.textContent = (x.dataset.pre || '') + dur((x.dataset.until ? tms(x.dataset.until) : Date.now()) - a); }
 }
-function ticker() { tickAll(); if (!tickTimer && !document.hidden && document.querySelector('[data-since]')) tickTimer = setInterval(tickAll, 1000); }
+function ticker() { tickAll(); if (!tickTimer && cur && !document.hidden && document.querySelector('[data-since]')) tickTimer = setInterval(tickAll, 1000); }
 function timed(tag, cls, since, pre, until) { const x = el(tag, cls); x.dataset.since = String(since); x.dataset.pre = pre; if (until) x.dataset.until = String(until); return x; }
 document.addEventListener('visibilitychange', ticker);
 function addEvent(box, e, chat = false) {
