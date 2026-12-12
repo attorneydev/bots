@@ -301,14 +301,16 @@ function renderChat(d) {
     drawn.add(run.id);
     const me = el('div', 'turn me' + fresh);
     // a run the owner did not type (schedule, night job, ...) shows only its reply, under a small label
-    if (run.trigger && run.trigger !== 'user' && run.trigger !== 'chat') box.append(el('div', 'day auto' + fresh, (run.trigger === 'schedule' ? 'Scheduled' : run.trigger) + ' · ' + clock(run.createdAt)));
-    else { me.append(el('div', 'bubble', run.prompt), el('div', 'under', clock(run.createdAt))); box.append(me); }
+    const q = run.status === 'queued'; // queued: no bot turn yet, the status sits under the owner's message
+    if (run.trigger && run.trigger !== 'user' && run.trigger !== 'chat') box.append(el('div', 'day auto' + fresh, (run.trigger === 'schedule' ? 'Scheduled' : run.trigger) + ' · ' + clock(run.createdAt) + (q ? ' · queued' : '')));
+    else { me.append(el('div', 'bubble', run.prompt), el('div', 'under', clock(run.createdAt) + (q ? ' · Queued' : ''))); box.append(me); }
+    if (q) { active ||= run; continue; } // Stop still works; the next poll (no stream open) sees it running
     const b = el('div', 'turn' + fresh);
-    if (run.status === 'queued' || run.status === 'running') {
+    if (run.status === 'running') {
       const lv = el('div', 'bubble bot live'), dots = el('div', 'typing');
       dots.setAttribute('role', 'status'); dots.setAttribute('aria-label', 'Bot is typing'); dots.append(el('i'), el('i'), el('i'));
-      b.append(lv, dots, el('div', 'under', STATUS[run.status]));
-      if (!active || (run.status === 'running' && active.status !== 'running')) { active = run; live = lv; }
+      b.append(lv, dots, el('div', 'under', STATUS.running));
+      if (!active || active.status !== 'running') { active = run; live = lv; }
     }
     else {
       b.append(toolChip(run)); const sr = subRow(run); if (sr) b.append(sr);
@@ -323,7 +325,7 @@ function renderChat(d) {
   }
   if (!runs.length) box.append(el('div', 'empty', d.bot.name === 'builder' ? 'Describe the bot you want: what it should do, how often, and for which project.' : 'No messages yet'));
   for (const r of d.secretRequests ?? []) box.append(secretCard(d.bot.name, r));
-  if (active) stream(active, live); else closeStream();
+  if (live) stream(active, live); else closeStream();
   $('stop').hidden = !active; $('stop').onclick = active ? () => api(`/runs/${enc(active.bot)}/${enc(active.id)}/stop`, {}).catch(e => alert(e.message)) : null;
   for (const bub of box.querySelectorAll('.bubble:not(.live)')) hug(bub);
   if (atEnd || forceEnd) box.scrollTop = box.scrollHeight;
