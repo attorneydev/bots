@@ -73,6 +73,16 @@ Typing `@` (at the start or after a space) in the message field lists the other 
 sampling timer runs only while a client is connected. The app shows a chip in the bottom-right corner
 (`CPU 12% · RAM 41% · 54°C`); tap it for disk and network. The stream is open only while the page is visible.
 
+### Run events and sub-agents
+
+Stream events (`lib/stream.js`): `tool` has `input` (200 chars) and, when longer, `inputFull` (2000); `tool_result` has `text` (500) and, when longer, `resultFull` (4000). `task` events (`subtype` started|progress|notification, `id` = the lead's Agent/Task tool_use_id, `taskId`, `status`, `summary` <= 4000, `toolUses`, `lastTool`, `background`) come from Claude Code's `task_*` system frames.
+
+A sub-agent started with `run_in_background` gets an immediate ACK as tool_result; it stays `running` until its `task_notification` (`completed` = done, anything else = failed). A foreground one ends with the lead's tool_result.
+
+`subagents(events)` items: `{id, type, description, status, steps, lastStep, startedAt, endedAt, result, stepList}`; `result` is the final text (<= 4000), `stepList` its last 50 own tool calls `[{tool, summary, at, ok}]` (`ok` null until the result arrives).
+
+Where it goes: the live SSE `/api/runs/:bot/:id/events` strips `inputFull`/`resultFull`/`task.summary` and sends `{type:'subagents', list}` with `result` but no `stepList`. `GET /api/runs/:bot/:id` returns `{run, events, subagents}` with everything (full fields and `stepList`). The saved `run.subagents` has neither `result` nor `stepList`.
+
 ### Secrets (vault) and `secret-run`
 
 Menu, "Secrets": write or replace a secret per scope, either shared (`_shared`) or one bot's own. Names match

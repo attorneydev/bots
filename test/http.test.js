@@ -176,6 +176,7 @@ test('run detail; id traversal is 404', async () => {
   assert.equal(d.run.id, done.id);
   assert.ok(!('unit' in d.run));
   assert.equal(d.events.length, 1);
+  assert.deepEqual(d.subagents, []);
   assert.equal((await req('GET', '/api/runs/news/..%2F..%2Fx')).status, 404);
   assert.equal((await req('GET', '/api/runs/..%2Fnews/x')).status, 404);
 });
