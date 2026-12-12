@@ -170,7 +170,7 @@ button.menu-item svg { color:var(--faint); }
 .bubble.bot th, .bubble.bot td { border-color:#4F4F4F; }
 .bubble.bot th, .bubble.bot td, .txt th, .txt td { border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; overflow-wrap:normal; word-break:normal; min-width:6em; max-width:16em; }
 .bubble.bot a, .txt a { color:var(--acc-t); }
-.composer { padding:4px 10px 10px; background:var(--bg); display:flex; flex-direction:column; gap:4px; }
+.composer { position:relative; padding:4px 10px 10px; background:var(--bg); display:flex; flex-direction:column; gap:4px; }
 .mention-pop { display:flex; flex-direction:column; max-height:40vh; overflow-y:auto; background:var(--bg); border:1px solid var(--line); border-radius:12px; }
 .mention-pop[hidden] { display:none; }
 .mention-item { display:flex; align-items:center; gap:10px; min-height:44px; padding:4px 12px; cursor:pointer; }
@@ -378,3 +378,8 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .turn.swiping { transition:none; }
 .turn.swipe-ready { opacity:.7; }
 @media (hover:none) and (pointer:coarse) { .under .reply { display:none; } }
+
+/* jump to latest: floats above the composer, right side; dot = new content arrived while scrolled up */
+#jump { position:absolute; right:14px; bottom:100%; margin-bottom:8px; z-index:2; width:40px; height:40px; min-height:40px; box-shadow:0 2px 10px rgba(0,0,0,.4); border:1px solid var(--line); }
+#jump[hidden] { display:none; }
+#jump.new::after { content:""; position:absolute; top:2px; right:2px; width:10px; height:10px; border-radius:50%; background:var(--acc-t); border:2px solid var(--bg); }

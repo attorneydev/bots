@@ -11,6 +11,7 @@ let state = null, cur = null, replyTo = null, replyLabel = '', es = null, chatTi
 let files = []; // chat attachments { name, path }; up here because openChat may run (from #bot=) before the attachment code
 
 // ---- Bots list
+const full = iso => new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', ''); // title of a time: "Fri 11 Dec 2026, 23:07"
 const clock = iso => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 // Short last-activity stamp: time today, "Yesterday", else day + month.
 function short(iso) {
@@ -113,7 +114,7 @@ let build = null;
 async function checkUpdate() {
   let b;
   try { b = (await api('/state')).build; } catch { return; }
-  if (build && b !== build && !$('text').value.trim()) { if (cur) history.replaceState(null, '', '#bot=' + enc(cur)); location.reload(); } // replaceState: no hashchange
+  if (build && b !== build && !files.length) { flushDraft(); if (cur) history.replaceState(null, '', '#bot=' + enc(cur)); location.reload(); } // replaceState: no hashchange
   build = b;
 }
 checkUpdate();
@@ -184,7 +185,8 @@ function stream(run, box) {
     try {
       const sc = $('msgs'), end = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80; // follow only a reader who is at the end
       addEvent(box, JSON.parse(m.data), true);
-      if (end) sc.scrollTop = sc.scrollHeight;
+      if (end) sc.scrollTop = sc.scrollHeight; else unseen = true;
+      jumpBtn();
     } catch { /* ignore bad frame */ }
   };
   es.addEventListener('end', () => { closeStream(); loadChat(); });
@@ -220,7 +222,7 @@ function toolChip(run) {
 // Small muted line under a bot bubble: time, status, reply button.
 function under(run) {
   const m = el('div', 'under');
-  m.append(el('span', null, clock(run.endedAt || run.createdAt) + (run.status === 'done' ? '' : ' · ' + (STATUS[run.status] || run.status))));
+  const tm = el('span', null, clock(run.endedAt || run.createdAt) + (run.status === 'done' ? '' : ' · ' + (STATUS[run.status] || run.status))); tm.title = full(run.endedAt || run.createdAt); m.append(tm);
   const r = el('button', 'mini reply', 'Reply'); r.onclick = () => { replyTo = run.id; replyLabel = (run.resultText || '').replace(/[*_`#>|]/g, '').replace(/\s+/g, ' ').slice(0, 60); showChip(); $('text').focus(); };
   m.append(r);
   return m;
@@ -303,7 +305,7 @@ function renderChat(d) {
     // a run the owner did not type (schedule, night job, ...) shows only its reply, under a small label
     const q = run.status === 'queued'; // queued: no bot turn yet, the status sits under the owner's message
     if (run.trigger && run.trigger !== 'user' && run.trigger !== 'chat') box.append(el('div', 'day auto' + fresh, (run.trigger === 'schedule' ? 'Scheduled' : run.trigger) + ' · ' + clock(run.createdAt) + (q ? ' · queued' : '')));
-    else { me.append(el('div', 'bubble', run.prompt), el('div', 'under', clock(run.createdAt) + (q ? ' · Queued' : ''))); box.append(me); }
+    else { const u = el('div', 'under', clock(run.createdAt) + (q ? ' · Queued' : '')); u.title = full(run.createdAt); me.append(el('div', 'bubble', run.prompt), u); box.append(me); }
     if (q) { active ||= run; continue; } // Stop still works; the next poll (no stream open) sees it running
     const b = el('div', 'turn' + fresh);
     if (run.status === 'running') {
@@ -328,8 +330,10 @@ function renderChat(d) {
   if (live) stream(active, live); else closeStream();
   $('stop').hidden = !active; $('stop').onclick = active ? () => api(`/runs/${enc(active.bot)}/${enc(active.id)}/stop`, {}).catch(e => alert(e.message)) : null;
   for (const bub of box.querySelectorAll('.bubble:not(.live)')) hug(bub);
-  if (atEnd || forceEnd) box.scrollTop = box.scrollHeight;
-  forceEnd = false;
+  if (restoreTop != null && runs.length) { box.scrollTop = restoreTop; restoreTop = null; }
+  else if (atEnd || forceEnd) box.scrollTop = box.scrollHeight;
+  else unseen = true;
+  forceEnd = false; jumpBtn();
 }
 
 // A wrapped bubble stays as wide as its max-width with empty space after the text; shrink it to its widest line.
@@ -346,8 +350,24 @@ function hug(bub) {
 }
 addEventListener('resize', () => { for (const bub of document.querySelectorAll('#msgs .bubble:not(.live)')) hug(bub); });
 
+// Per-bot drafts: the composer text is kept in localStorage per bot (debounced), restored by openChat, dropped when empty or sent.
+const draftKey = name => 'bots.draft.' + name;
+function saveDraft(name, text) { try { text.trim() ? localStorage.setItem(draftKey(name), text.slice(0, 20000)) : localStorage.removeItem(draftKey(name)); } catch { /* storage full or blocked */ } }
+let draftTimer = null;
+function saveDraftSoon() { clearTimeout(draftTimer); if (!cur) return; const n = cur, t = $('text').value; draftTimer = setTimeout(() => saveDraft(n, t), 300); }
+function flushDraft() { clearTimeout(draftTimer); if (cur) saveDraft(cur, $('text').value); }
+addEventListener('pagehide', flushDraft);
+
+// Scroll: each bot's position is remembered in memory (null = was at the end); a button jumps back to the latest when scrolled up.
+const scrollPos = new Map(); let restoreTop = null, unseen = false;
+const farFromEnd = (box = $('msgs')) => box.scrollHeight - box.scrollTop - box.clientHeight;
+function rememberScroll() { if (cur) scrollPos.set(cur, farFromEnd() < 80 ? null : $('msgs').scrollTop); }
+function jumpBtn() { const far = farFromEnd() > 300; if (!far) unseen = false; $('jump').hidden = !far; $('jump').classList.toggle('new', unseen); }
+$('msgs').addEventListener('scroll', jumpBtn, { passive: true });
+$('jump').onclick = () => $('msgs').scrollTo({ top: $('msgs').scrollHeight, behavior: 'smooth' });
+
 // Auto-growing composer: one line up to about six (the cap lives in CSS max-height).
-function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; mShow(); } // mShow: a cleared field closes the @ list
+function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; mShow(); saveDraftSoon(); } // mShow: a cleared field closes the @ list
 $('text').addEventListener('input', grow);
 
 // Dictation: tap to record, tap again to stop; text arrives piece by piece from the server's whisper (public/dictate.js).
@@ -379,8 +399,10 @@ api('/dictation').then(r => { $('mic').hidden = !r.available; }).catch(() => {})
 function openChat(name) {
   for (const s of document.querySelectorAll('.sheet.open')) if (s.id !== 'chat') s.classList.remove('open');
   if (name === cur && $('chat').classList.contains('open')) { loadChat(); return; } // keep a half-typed message
+  flushDraft(); rememberScroll(); restoreTop = scrollPos.get(name) ?? null; unseen = false;
   cur = name; replyTo = null; lastSig = null; drawn = new Set(); showChip(); const shown = state?.bots.find(x => x.name === name)?.displayName || name; $('ctitle').textContent = shown; $('ctitle').dataset.name = name; paintAvatar($('cav'), shown); $('cstat').replaceChildren();
-  $('text').value = ''; grow(); $('newses').checked = false; $('cerr').textContent = ''; files = []; showFiles();
+  let d = ''; try { d = localStorage.getItem(draftKey(name)) || ''; } catch { /* blocked */ }
+  $('text').value = d; grow(); $('newses').checked = false; $('cerr').textContent = ''; files = []; showFiles();
   $('msgs').replaceChildren(); $('chat').classList.add('open'); presence();
   loadChat(); if (state) renderList();
   clearInterval(chatTimer); chatTimer = setInterval(() => { if (cur && !es && !document.hidden) loadChat(); }, 10000);
@@ -388,7 +410,7 @@ function openChat(name) {
 nav.openChat = openChat;
 nav.projects = () => state?.projects || [];
 nav.botExists = name => (state?.bots || []).some(b => b.name === name);
-$('back').onclick = () => { cur = null; presence(); closeStream(); clearInterval(chatTimer); $('chat').classList.remove('open'); loadList(); };
+$('back').onclick = () => { flushDraft(); rememberScroll(); cur = null; presence(); closeStream(); clearInterval(chatTimer); $('chat').classList.remove('open'); loadList(); };
 
 // ---- attachments: uploaded at once into the bot's read-only upload dir; the message names their paths
 const MAX_FILE = 10 * 1024 * 1024;
