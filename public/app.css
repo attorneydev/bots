@@ -402,6 +402,8 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .turn { transition:transform .18s ease-out; }
 .turn.swiping { transition:none; }
 .turn.swipe-ready { opacity:.7; }
+/* copy icon: muted, 32px wide tap target, shown on every device */
+.under .cpy { width:32px; min-height:30px; height:30px; padding:0; justify-content:center; color:var(--faint); border-color:transparent; }
 @media (hover:none) and (pointer:coarse) { .under .reply { display:none; } }
 
 /* jump to latest: floats above the composer, right side; dot = new content arrived while scrolled up */

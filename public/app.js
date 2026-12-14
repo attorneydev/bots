@@ -263,18 +263,41 @@ function toolChip(run) {
   return wrap;
 }
 
+// Copy button for a message: writes text to the clipboard (textarea fallback for old iOS / insecure contexts), shows a check for 1.5 s.
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return; } catch { /* fall through */ }
+  const prev = document.activeElement, ta = el('textarea');
+  ta.value = text; ta.readOnly = true; ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  document.body.append(ta); ta.select(); ta.setSelectionRange(0, text.length);
+  const ok = document.execCommand('copy'); ta.remove();
+  if (prev && prev !== document.body) prev.focus({ preventScroll: true });
+  if (!ok) throw new Error('copy failed');
+}
+function copyBtn(text) {
+  const b = el('button', 'mini cpy'); b.type = 'button'; b.setAttribute('aria-label', 'Copy message'); b.append(icon('copy', 15));
+  b.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus (and the keyboard) where it is
+  b.onclick = async () => {
+    try { await copyText(text); } catch { return; }
+    b.setAttribute('aria-label', 'Copied'); b.replaceChildren(icon('check', 15)); clearTimeout(b.t);
+    b.t = setTimeout(() => { b.setAttribute('aria-label', 'Copy message'); b.replaceChildren(icon('copy', 15)); }, 1500);
+  };
+  return b;
+}
+
 // Small muted line under a bot bubble: time, status, reply button.
 function under(run) {
   const m = el('div', 'under');
   const tm = el('span', null, clock(run.endedAt || run.createdAt) + (run.status === 'done' ? '' : ' · ' + (STATUS[run.status] || run.status))); tm.title = full(run.endedAt || run.createdAt); m.append(tm);
   const r = el('button', 'mini reply', 'Reply'); r.onclick = () => { replyTo = run.id; replyLabel = (run.resultText || '').replace(/[*_`#>|]/g, '').replace(/\s+/g, ' ').slice(0, 60); showChip(); $('text').focus(); };
   m.append(r);
+  if (run.status === 'done' && run.resultText) m.append(copyBtn(run.resultText));
   return m;
 }
 
 // Under an owner message: the time, and while it is still queued, Edit and Cancel.
 function queuedUnder(run, q) {
   const m = el('div', 'under', clock(run.createdAt) + (q ? ' · Queued' : ''));
+  if (run.prompt) m.append(copyBtn(run.prompt));
   if (!q) return m;
   const ed = el('button', 'mini qedit', 'Edit'), cn = el('button', 'mini qcancel', 'Cancel');
   ed.onclick = () => { editId = run.id; replyTo = null; $('text').value = run.prompt; grow(); showChip(); $('text').focus(); };
