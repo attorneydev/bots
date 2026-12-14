@@ -282,7 +282,11 @@ function stream(run, box) {
 
 // ---- chat
 // One compact chip per finished run; tapping it unfolds the steps in place (what the bot did, one line each).
-const answerOnly = () => { try { return localStorage.getItem('bots.answerOnly') === '1'; } catch { return false; } };
+// Steps under replies, per device: 'all' | 'failed' | 'answer'. The old "Answer only" toggle migrates to 'answer'.
+const stepView = () => { try {
+  const v = localStorage.getItem('bots.stepView'); if (v === 'all' || v === 'failed' || v === 'answer') return v;
+  if (localStorage.getItem('bots.answerOnly') === '1') { localStorage.setItem('bots.stepView', 'answer'); return 'answer'; }
+} catch { /* blocked */ } return 'all'; };
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 // "Read 3 files, ran 2 commands, edited 1 file": from run.tools (counts saved at finish); null for old runs or no tools.
 function toolSummary(t) {
@@ -309,7 +313,7 @@ function stepRow(e, res) {
   return wrap;
 }
 // One compact chip per finished run; tapping it unfolds the steps in place (what the bot did, one line each).
-function toolChip(run) {
+function toolChip(run, onlyFailed) {
   const secs = run.startedAt && run.endedAt ? Math.max(0, Math.round((Date.parse(run.endedAt) - Date.parse(run.startedAt)) / 1000)) : null;
   const dur = secs == null ? '' : secs >= 60 ? ` · ${Math.floor(secs / 60)} min ${secs % 60} s` : ` · ${secs} s`;
   const sum = toolSummary(run.tools), failed = run.tools?.failed > 0 && sum ? plural(run.tools.failed, 'failed', 'failed') : '';
@@ -328,9 +332,9 @@ function toolChip(run) {
     try {
       const { events } = await api(`/runs/${enc(run.bot)}/${enc(run.id)}`);
       const lead = events.filter(e => !e.parent), res = new Map(lead.filter(e => e.type === 'tool_result').map(e => [e.id, e]));
-      const rows = lead.flatMap(e => e.type === 'tool' ? [stepRow(e, res.get(e.id))]
+      const rows = lead.flatMap(e => e.type === 'tool' ? (onlyFailed && !res.get(e.id)?.isError ? [] : [stepRow(e, res.get(e.id))])
         : (e.type === 'tool_result' && e.isError) || (e.type === 'result' && e.isError) ? [el('div', 'step err', (e.text || e.subtype || 'error').replace(/\s+/g, ' ').slice(0, 160))] : []);
-      list.replaceChildren(...(rows.length ? rows : [el('div', 'step', 'No tool steps; the bot only answered.')]));
+      list.replaceChildren(...(rows.length ? rows : [el('div', 'step', onlyFailed ? 'No failed steps.' : 'No tool steps; the bot only answered.')]));
     } catch (e) { loaded = false; list.replaceChildren(el('div', 'step err', e.message)); }
   };
   wrap.append(b, list);
@@ -440,7 +444,7 @@ function renderChat(d) {
   $('cstat').className = 'stat ' + (busy ? 'run' : 'mut');
   $('cstat').replaceChildren(...(busy ? [el('i', 'dot pulse'), 'running']
     : [d.bot.status === 'paused' ? 'paused' : 'idle' + (d.bot.nextRun ? ' · next: ' + when(d.bot.nextRun) : '')]));
-  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status]), (d.secretRequests ?? []).map(r => r.name), answerOnly()]);
+  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status]), (d.secretRequests ?? []).map(r => r.name), stepView()]);
   if (sig === lastSig) return;
   lastSig = sig;
   const box = $('msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -467,7 +471,9 @@ function renderChat(d) {
       if (!active || active.status !== 'running') { active = run; live = lv; }
     }
     else {
-      if (!answerOnly()) { b.append(toolChip(run)); const sr = subRow(run); if (sr) b.append(sr); }
+      const sv = stepView();
+      if (sv === 'all' || (sv === 'failed' && (run.tools ? run.tools.failed > 0 : true))) b.append(toolChip(run, sv === 'failed'));
+      if (sv === 'all' || (sv === 'failed' && (run.subagents ?? []).some(a => a.status === 'failed'))) { const sr = subRow(run); if (sr) b.append(sr); }
       const bub = el('div', 'bubble bot');
       if (run.resultText) { const t = el('div', 'txt'); t.innerHTML = renderMarkdown(run.resultText); bub.append(t); }
       if (run.error) bub.append(el('div', 'line err', run.error));
@@ -680,11 +686,15 @@ loadList();
 addEventListener('DOMContentLoaded', openFromHash);
 
 
-// Settings > View: "Answer only" hides the steps chip and sub-agent row under finished replies (this device only).
+// Settings > View: which steps show under finished replies (this device only).
 menu('View', () => {
-  const s = sheet('view', 'View'), row = el('label', 'grow toggle-row'), sw = el('span', 'sw'), box = el('input');
-  box.type = 'checkbox'; box.checked = answerOnly(); box.setAttribute('aria-label', 'Answer only');
-  box.onchange = () => { try { localStorage.setItem('bots.answerOnly', box.checked ? '1' : '0'); } catch { /* blocked */ } lastSig = null; if (cur) loadChat(); };
-  sw.append(box, el('span')); row.append(el('span', null, 'Answer only: hide steps and sub-agents under replies'), sw);
-  const g = el('div', 'group'); g.append(row); s.main.replaceChildren(g); s.open();
+  const s = sheet('view', 'View'), fs = el('fieldset', 'viewset'), g = el('div', 'group'), cur0 = stepView();
+  fs.append(el('legend', null, 'Steps under replies'));
+  for (const [v, t] of [['all', 'Show all steps and sub-agents'], ['failed', 'Only failed steps'], ['answer', 'Answer only']]) {
+    const row = el('label', 'grow'), r = el('input');
+    r.type = 'radio'; r.name = 'stepview'; r.value = v; r.checked = v === cur0;
+    r.onchange = () => { try { localStorage.setItem('bots.stepView', v); } catch { /* blocked */ } lastSig = null; if (cur) loadChat(); };
+    row.append(el('span', null, t), r); g.append(row);
+  }
+  fs.append(g); s.main.replaceChildren(fs); s.open();
 });

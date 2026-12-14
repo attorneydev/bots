@@ -239,6 +239,8 @@ button.menu-item svg { color:var(--faint); }
 .group { display:flex; flex-direction:column; background:var(--surface); border:1px solid var(--line2); border-radius:18px; overflow:hidden; }
 .grow { display:flex; align-items:center; gap:12px; min-height:52px; padding:0 16px; font-size:15px; color:var(--fg); }
 .grow + .grow { border-top:1px solid var(--line2); }
+fieldset.viewset { margin:0; padding:0; border:0; min-width:0; } .viewset legend { padding:0 4px 8px; font-size:13px; color:var(--faint); }
+.viewset input[type=radio] { width:22px; height:22px; margin:0; accent-color:var(--acc); flex:none; }
 label.grow { margin:0; justify-content:space-between; cursor:pointer; }
 button.grow { width:100%; justify-content:space-between; border:0; border-radius:0; background:transparent; min-height:56px; text-align:left; }
 button.grow svg { color:var(--faint); }
