@@ -1,5 +1,5 @@
 import { renderMarkdown } from './md.js';
-import { $, el, api, enc, when, hooks, nav, icon, avatar, paintAvatar } from './core.js';
+import { $, el, api, enc, when, hooks, nav, icon, avatar, paintAvatar, menu, sheet } from './core.js';
 import { createDictation } from './dictate.js';
 
 const STATUS = { queued: 'queued', running: 'running…', done: 'done', error: 'error', stopped: 'stopped', interrupted: 'interrupted', gone: 'session gone', limited: 'limit reached' };
@@ -239,13 +239,43 @@ function stream(run, box) {
 
 // ---- chat
 // One compact chip per finished run; tapping it unfolds the steps in place (what the bot did, one line each).
+const answerOnly = () => { try { return localStorage.getItem('bots.answerOnly') === '1'; } catch { return false; } };
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+// "Read 3 files, ran 2 commands, edited 1 file": from run.tools (counts saved at finish); null for old runs or no tools.
+function toolSummary(t) {
+  if (!t) return null;
+  const P = [['read', n => 'read ' + plural(n, 'file', 'files')], ['edit', n => 'edited ' + plural(n, 'file', 'files')], ['command', n => 'ran ' + plural(n, 'command', 'commands')],
+    ['search', n => 'searched ' + plural(n, 'time', 'times')], ['web', n => 'fetched ' + plural(n, 'page', 'pages')], ['other', n => 'used ' + plural(n, 'tool', 'tools')]]
+    .filter(([k]) => t[k] > 0).map(([k, f]) => f(t[k]));
+  if (!P.length) return null;
+  const txt = P.slice(0, 3).join(', ') + (P.length > 3 ? ` +${P.length - 3} more` : '');
+  return txt[0].toUpperCase() + txt.slice(1);
+}
+// Tap-for-detail row of one tool step: input (pretty JSON when it parses) and its output.
+function stepRow(e, res) {
+  const wrap = el('div', 'stepd'), b = el('button', 'step stepbtn' + (res?.isError ? ' err' : ''), e.summary || e.name), d = el('div', 'stepdet');
+  b.type = 'button'; b.setAttribute('aria-expanded', 'false'); d.hidden = true;
+  b.onclick = () => {
+    d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden));
+    if (d.hidden || d.firstChild) return;
+    let inp = e.inputFull ?? e.input ?? ''; try { inp = JSON.stringify(JSON.parse(inp), null, 2); } catch { /* truncated or not JSON: show as is */ }
+    d.append(el('div', 'cap', 'Input'), el('pre', null, inp || '(none)'));
+    d.append(el('div', 'cap', res?.isError ? 'Error' : 'Output'), el('pre', res?.isError ? 'err' : null, res ? res.resultFull ?? res.text ?? '' : '(no output)'));
+  };
+  wrap.append(b, d);
+  return wrap;
+}
+// One compact chip per finished run; tapping it unfolds the steps in place (what the bot did, one line each).
 function toolChip(run) {
   const secs = run.startedAt && run.endedAt ? Math.max(0, Math.round((Date.parse(run.endedAt) - Date.parse(run.startedAt)) / 1000)) : null;
   const dur = secs == null ? '' : secs >= 60 ? ` · ${Math.floor(secs / 60)} min ${secs % 60} s` : ` · ${secs} s`;
-  const txt = (run.numTurns != null ? run.numTurns + ' steps' : 'Details') + dur;
+  const sum = toolSummary(run.tools), failed = run.tools?.failed > 0 && sum ? plural(run.tools.failed, 'failed', 'failed') : '';
+  const txt = (sum ?? (run.numTurns != null ? run.numTurns + ' steps' : 'Details')) + dur;
   const wrap = el('div', 'stepswrap'), b = el('button', 'toolchip'), list = el('div', 'steps');
-  b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-label', 'Show steps: ' + txt);
-  b.append(icon('tool', 14), txt, icon('chev', 12));
+  b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-label', 'Show steps: ' + txt + (failed ? ', ' + failed : ''));
+  b.append(icon('tool', 14), el('span', 'ctxt', txt));
+  if (failed) b.append(el('span', 'failed', failed));
+  b.append(icon('chev', 12));
   list.hidden = true;
   let loaded = false;
   b.onclick = async () => {
@@ -254,7 +284,8 @@ function toolChip(run) {
     loaded = true; list.replaceChildren(el('div', 'step', 'Loading…'));
     try {
       const { events } = await api(`/runs/${enc(run.bot)}/${enc(run.id)}`);
-      const rows = events.filter(e => !e.parent).flatMap(e => e.type === 'tool' ? [el('div', 'step', e.summary || e.name)]
+      const lead = events.filter(e => !e.parent), res = new Map(lead.filter(e => e.type === 'tool_result').map(e => [e.id, e]));
+      const rows = lead.flatMap(e => e.type === 'tool' ? [stepRow(e, res.get(e.id))]
         : (e.type === 'tool_result' && e.isError) || (e.type === 'result' && e.isError) ? [el('div', 'step err', (e.text || e.subtype || 'error').replace(/\s+/g, ' ').slice(0, 160))] : []);
       list.replaceChildren(...(rows.length ? rows : [el('div', 'step', 'No tool steps; the bot only answered.')]));
     } catch (e) { loaded = false; list.replaceChildren(el('div', 'step err', e.message)); }
@@ -366,7 +397,7 @@ function renderChat(d) {
   $('cstat').className = 'stat ' + (busy ? 'run' : 'mut');
   $('cstat').replaceChildren(...(busy ? [el('i', 'dot pulse'), 'running']
     : [d.bot.status === 'paused' ? 'paused' : 'idle' + (d.bot.nextRun ? ' · next: ' + when(d.bot.nextRun) : '')]));
-  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status]), (d.secretRequests ?? []).map(r => r.name)]);
+  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status]), (d.secretRequests ?? []).map(r => r.name), answerOnly()]);
   if (sig === lastSig) return;
   lastSig = sig;
   const box = $('msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -393,7 +424,7 @@ function renderChat(d) {
       if (!active || active.status !== 'running') { active = run; live = lv; }
     }
     else {
-      b.append(toolChip(run)); const sr = subRow(run); if (sr) b.append(sr);
+      if (!answerOnly()) { b.append(toolChip(run)); const sr = subRow(run); if (sr) b.append(sr); }
       const bub = el('div', 'bubble bot');
       if (run.resultText) { const t = el('div', 'txt'); t.innerHTML = renderMarkdown(run.resultText); bub.append(t); }
       if (run.error) bub.append(el('div', 'line err', run.error));
@@ -605,3 +636,12 @@ loadList();
 // after every feature script has registered its hooks (builder.js): a cold #bot=... load must see them
 addEventListener('DOMContentLoaded', openFromHash);
 
+
+// Settings > View: "Answer only" hides the steps chip and sub-agent row under finished replies (this device only).
+menu('View', () => {
+  const s = sheet('view', 'View'), row = el('label', 'grow toggle-row'), sw = el('span', 'sw'), box = el('input');
+  box.type = 'checkbox'; box.checked = answerOnly(); box.setAttribute('aria-label', 'Answer only');
+  box.onchange = () => { try { localStorage.setItem('bots.answerOnly', box.checked ? '1' : '0'); } catch { /* blocked */ } lastSig = null; if (cur) loadChat(); };
+  sw.append(box, el('span')); row.append(el('span', null, 'Answer only: hide steps and sub-agents under replies'), sw);
+  const g = el('div', 'group'); g.append(row); s.main.replaceChildren(g); s.open();
+});
