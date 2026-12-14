@@ -81,6 +81,8 @@ A sub-agent started with `run_in_background` gets an immediate ACK as tool_resul
 
 `subagents(events)` items: `{id, type, description, status, steps, lastStep, startedAt, endedAt, result, stepList}`; `result` is the final text (<= 4000), `stepList` its last 50 own tool calls `[{tool, summary, at, ok}]` (`ok` null until the result arrives).
 
+`toolCounts(events)` gives the lead's tool calls by category `{read, edit, command, search, web, other, failed}` (sub-agent launches and their own calls excluded; `failed` = lead tool_results with `isError`); it is saved as `run.tools` and drives the chip text ("Read 3 files, ran 2 commands · 1 min 4 s"). In the chat, tapping a step shows its input and output (`inputFull`/`resultFull`); Settings > View > "Answer only" (per device, localStorage `bots.answerOnly`) hides the chip and sub-agent row under finished replies.
+
 Where it goes: the live SSE `/api/runs/:bot/:id/events` strips `inputFull`/`resultFull`/`task.summary` and sends `{type:'subagents', list}` with `result` but no `stepList`. `GET /api/runs/:bot/:id` returns `{run, events, subagents}` with everything (full fields and `stepList`). The saved `run.subagents` has neither `result` nor `stepList`. The app loads them lazily from the run detail when a sub-agent row is opened (steps list plus the full report with a Copy button; finished ones are cached, running ones re-fetched on each open).
 
 ### Secrets (vault) and `secret-run`

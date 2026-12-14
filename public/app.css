@@ -339,7 +339,14 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 /* steps unfolded under a reply's chip */
 .steps { margin:6px 0 4px; padding:8px 12px; border-left:2px solid var(--line); display:flex; flex-direction:column; gap:4px; }
 .steps .step { font-size:13px; color:var(--mut); }
-.steps .step.err { color:var(--dng-fg); }
+.steps .step.err, .steps .stepbtn.err { color:var(--dng-fg); }
+.toolchip { max-width:100%; } .toolchip .ctxt { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .toolchip .failed { white-space:nowrap; }
+.steps .stepbtn { all:unset; box-sizing:border-box; font-size:13px; color:var(--mut); text-align:left; cursor:pointer; padding:3px 0; min-height:24px; width:100%; }
+.steps .stepbtn:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+.stepdet { margin:2px 0 6px; } .stepdet .cap { font-size:11px; color:var(--mut); margin:4px 0 2px; }
+.stepdet pre { margin:0; padding:6px 8px; max-height:180px; overflow:auto; font:12px/1.4 ui-monospace,monospace; white-space:pre-wrap; word-break:break-word; background:var(--line); border-radius:6px; color:var(--fg); }
+.stepdet pre.err { color:var(--dng-fg); }
+.toolchip .failed { color:var(--dng-fg); }
 .toolchip[aria-expanded="true"] svg:last-child { transform:rotate(90deg); }
 /* sub-agent rows: in the live bubble, or unfolded under a finished reply's "n sub-agents" chip. All classes start with "sub". */
 .subs { display:flex; flex-direction:column; margin:0 0 8px; min-width:0; }

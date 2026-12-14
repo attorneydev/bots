@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createParser, parseAll, outcome, subagents, lite } from '../lib/stream.js';
+import { createParser, parseAll, outcome, subagents, toolCounts, lite } from '../lib/stream.js';
 
 const L = (o) => JSON.stringify(o) + '\n';
 const SID = '8784e58b-1111-2222-3333-444455556666';
@@ -181,4 +181,13 @@ test('tool events: short fields unchanged, long copies only when longer', () => 
   assert.equal(ev[1].text.length, 500);
   assert.equal(ev[1].resultFull.length, 4000);
   assert.ok(!('resultFull' in ev[2]));
+});
+
+test('toolCounts: lead tool calls by category, sub-agent launches and their own calls left out, failed results counted', () => {
+  const A = (c, parent) => L({ type: 'assistant', parent_tool_use_id: parent, message: { content: c } });
+  const R = (id, err, parent) => L({ type: 'user', parent_tool_use_id: parent, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'x', is_error: err }] } });
+  const u = (id, name) => ({ type: 'tool_use', id, name, input: {} });
+  const c = toolCounts(parseAll(A([u('1', 'Read'), u('2', 'Read'), u('3', 'Edit'), u('4', 'Bash'), u('5', 'Grep'), u('6', 'WebFetch'), u('7', 'mcp__x__y'), u('8', 'Agent')]) +
+    A([u('9', 'Read')], '8') + R('9', true, '8') + R('4', true, null) + R('1', false, null)));
+  assert.deepEqual(c, { read: 2, edit: 1, command: 1, search: 1, web: 1, other: 1, failed: 1 });
 });
