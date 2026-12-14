@@ -545,8 +545,25 @@ $('msgs').addEventListener('scroll', jumpBtn, { passive: true });
 $('jump').onclick = () => $('msgs').scrollTo({ top: $('msgs').scrollHeight, behavior: 'smooth' });
 
 // Auto-growing composer: one line up to about six (the cap lives in CSS max-height).
-function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; mShow(); saveDraftSoon(); } // mShow: a cleared field closes the @ list
-$('text').addEventListener('input', grow);
+// Height is measured only while visible (hidden: scrollHeight 0 -> field stuck at one line). field-sizing does it natively where supported.
+const nativeGrow = CSS.supports('field-sizing', 'content');
+function fit() {
+  const t = $('text'); if (nativeGrow || !t.clientWidth) return;
+  t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; // the browser keeps the caret in view
+}
+function grow() { fit(); mShow(); saveDraftSoon(); } // mShow: a cleared field closes the @ list
+for (const ev of ['input', 'change', 'focus', 'compositionend']) $('text').addEventListener(ev, grow);
+let lastW = 0; new ResizeObserver(() => { const w = $('text').clientWidth; if (w !== lastW) { lastW = w; fit(); } }).observe($('text')); // opening the sheet, rotation, mic/attach hiding
+// Keyboard (iOS pans the page): pin #chat to the visual viewport so the header stays on screen and the composer sits on the keyboard.
+function fitVV(vv = window.visualViewport) {
+  const c = $('chat'); if (!vv || !c.classList.contains('open')) return;
+  const kb = vv.height < innerHeight - 1 || vv.offsetTop > 0, atEnd = farFromEnd() < 80;
+  if (kb) { c.style.setProperty('--vvtop', vv.offsetTop + 'px'); c.style.setProperty('--vvh', vv.height + 'px'); } else { c.style.removeProperty('--vvtop'); c.style.removeProperty('--vvh'); }
+  if (kb) window.scrollTo(0, 0);
+  if (atEnd) $('msgs').scrollTop = $('msgs').scrollHeight;
+}
+nav.fitVV = fitVV;
+if (window.visualViewport) for (const ev of ['resize', 'scroll']) visualViewport.addEventListener(ev, () => fitVV());
 
 // Dictation: tap to record, tap again to stop; text arrives piece by piece from the server's whisper (public/dictate.js).
 let base = '';
@@ -581,7 +598,7 @@ function openChat(name) {
   cur = name; replyTo = null; editId = null; lastSig = null; drawn = new Set(); showChip(); const shown = state?.bots.find(x => x.name === name)?.displayName || name; $('ctitle').textContent = shown; $('ctitle').dataset.name = name; paintAvatar($('cav'), shown); $('cstat').replaceChildren();
   let d = ''; try { d = localStorage.getItem(draftKey(name)) || ''; } catch { /* blocked */ }
   $('text').value = d; grow(); $('newses').checked = false; $('cerr').textContent = ''; files = []; showFiles();
-  $('msgs').replaceChildren(); $('chat').classList.add('open'); presence();
+  $('msgs').replaceChildren(); $('chat').classList.add('open'); requestAnimationFrame(fit); presence();
   loadChat(); if (state) renderList();
   clearInterval(chatTimer); chatTimer = setInterval(() => { if (cur && !es && !document.hidden) loadChat(); }, 10000);
 }
