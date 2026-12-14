@@ -126,6 +126,9 @@ h2 { font-size:12px; font-weight:600; color:var(--mut); margin:22px 0 8px; text-
 .card .row { align-items:center; }
 .row { display:flex; gap:8px; } .row > .body { flex:1; min-width:0; }
 .card .sub { white-space:normal; }
+.ask .row { align-items:flex-start; } .ask .name { white-space:normal; overflow-wrap:anywhere; }
+.ask-opts { display:flex; flex-wrap:wrap; gap:8px; } .ask-opts button { flex:1 1 100%; white-space:normal; text-align:center; line-height:1.3; padding:10px 16px; min-height:44px; }
+@media (min-width:700px) { .ask-opts button { flex:0 1 auto; } }
 .actions { display:flex; gap:8px; flex-wrap:wrap; margin:6px 0; }
 .sheet > main > .hint, .sheet main .hint { margin:14px 0 6px; }
 pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--surface); border:1px solid var(--line2); border-radius:14px; padding:12px; font:13px/1.5 ui-monospace, monospace; margin:0; }

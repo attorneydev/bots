@@ -4,9 +4,9 @@ export const el = (tag, cls, text) => { const e = document.createElement(tag); i
 export const when = iso => iso ? new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 export const enc = encodeURIComponent;
 
-// POST (any body incl. {}) when `body` is given, else GET.
-export async function api(path, body) {
-  const r = await fetch('/api' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+// POST (any body incl. {}) when `body` is given, else GET (or `method`, e.g. DELETE, which also needs the JSON header).
+export async function api(path, body, method) {
+  const r = await fetch('/api' + path, method ? { method, headers: { 'content-type': 'application/json' } } : body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || 'HTTP ' + r.status);
   return data;
