@@ -209,8 +209,8 @@ function subItem(a, run) {
         const ul = el('ul', 'substeps'); ul.setAttribute('aria-label', 'Steps');
         for (const s of d.stepList) {
           const m = s.ok === true ? ['✓', 'ok'] : s.ok === false ? ['✕', 'failed'] : ['…', 'pending'], li = el('li', 'substep ' + m[1]);
-          const mk = el('span', 'submark', m[0]); mk.setAttribute('aria-label', m[2]);
-          li.append(mk, el('span', 'subsum', s.summary || s.tool || 'Step'));
+          const mk = el('span', 'submark', m[0]); mk.setAttribute('aria-hidden', 'true');
+          li.append(mk, el('span', 'subsr', m[1] + ': '), el('span', 'subsum', s.summary || s.tool || 'Step'));
           if (s.at) li.append(el('span', 'subat', clock(s.at)));
           ul.append(li);
         }

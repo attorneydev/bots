@@ -373,7 +373,7 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 @keyframes subpulse { 50% { opacity:.35; } }
 .subext { margin-top:8px; } .subext .step { font-size:13px; color:var(--mut); } .subext .step.err { color:var(--dng-fg); }
 .substeps { list-style:none; margin:0; padding:0; max-height:160px; overflow:auto; }
-.substep { display:flex; gap:8px; align-items:baseline; padding:2px 0; min-width:0; }
+.substep { position:relative; display:flex; gap:8px; align-items:baseline; padding:2px 0; min-width:0; }
 .submark { flex:none; width:1em; text-align:center; } .substep.ok .submark { color:var(--ok-fg); } .substep.failed .submark { color:var(--dng-fg); }
 .subsum { flex:1; min-width:0; overflow-wrap:anywhere; } .subat { flex:none; color:var(--faint); font-size:12px; }
 .subfull { position:relative; margin-top:8px; padding-top:8px; border-top:1px solid var(--line2); color:var(--fg); overflow-wrap:anywhere; }
