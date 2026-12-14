@@ -557,13 +557,15 @@ let lastW = 0; new ResizeObserver(() => { const w = $('text').clientWidth; if (w
 // Keyboard (iOS pans the page): pin #chat to the visual viewport so the header stays on screen and the composer sits on the keyboard.
 function fitVV(vv = window.visualViewport) {
   const c = $('chat'); if (!vv || !c.classList.contains('open')) return;
-  const kb = vv.height < innerHeight - 1 || vv.offsetTop > 0, atEnd = farFromEnd() < 80;
-  if (kb) { c.style.setProperty('--vvtop', vv.offsetTop + 'px'); c.style.setProperty('--vvh', vv.height + 'px'); } else { c.style.removeProperty('--vvtop'); c.style.removeProperty('--vvh'); }
-  if (kb) window.scrollTo(0, 0);
+  const atEnd = farFromEnd() < 80;
+  // always pin: in a Home Screen app iOS can shrink innerHeight with the keyboard too, so comparing the two misses it
+  c.style.setProperty('--vvtop', vv.offsetTop + 'px'); c.style.setProperty('--vvh', vv.height + 'px');
+  if (scrollY) window.scrollTo(0, 0);
   if (atEnd) $('msgs').scrollTop = $('msgs').scrollHeight;
 }
 nav.fitVV = fitVV;
 if (window.visualViewport) for (const ev of ['resize', 'scroll']) visualViewport.addEventListener(ev, () => fitVV());
+$('text').addEventListener('focus', () => { for (const ms of [100, 350, 700]) setTimeout(fitVV, ms); }); // the keyboard animates in; resize events can come late or not at all
 
 // Dictation: tap to record, tap again to stop; text arrives piece by piece from the server's whisper (public/dictate.js).
 let base = '';
@@ -598,7 +600,7 @@ function openChat(name) {
   cur = name; replyTo = null; editId = null; lastSig = null; drawn = new Set(); showChip(); const shown = state?.bots.find(x => x.name === name)?.displayName || name; $('ctitle').textContent = shown; $('ctitle').dataset.name = name; paintAvatar($('cav'), shown); $('cstat').replaceChildren();
   let d = ''; try { d = localStorage.getItem(draftKey(name)) || ''; } catch { /* blocked */ }
   $('text').value = d; grow(); $('newses').checked = false; $('cerr').textContent = ''; files = []; showFiles();
-  $('msgs').replaceChildren(); $('chat').classList.add('open'); requestAnimationFrame(fit); presence();
+  $('msgs').replaceChildren(); $('chat').classList.add('open'); requestAnimationFrame(() => { fit(); fitVV(); }); presence();
   loadChat(); if (state) renderList();
   clearInterval(chatTimer); chatTimer = setInterval(() => { if (cur && !es && !document.hidden) loadChat(); }, 10000);
 }
