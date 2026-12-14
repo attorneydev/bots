@@ -371,6 +371,14 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .subsr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 @keyframes subspin { to { transform:rotate(360deg); } }
 @keyframes subpulse { 50% { opacity:.35; } }
+.subext { margin-top:8px; } .subext .step { font-size:13px; color:var(--mut); } .subext .step.err { color:var(--dng-fg); }
+.substeps { list-style:none; margin:0; padding:0; max-height:160px; overflow:auto; }
+.substep { display:flex; gap:8px; align-items:baseline; padding:2px 0; min-width:0; }
+.submark { flex:none; width:1em; text-align:center; } .substep.ok .submark { color:var(--ok-fg); } .substep.failed .submark { color:var(--dng-fg); }
+.subsum { flex:1; min-width:0; overflow-wrap:anywhere; } .subat { flex:none; color:var(--faint); font-size:12px; }
+.subfull { position:relative; margin-top:8px; padding-top:8px; border-top:1px solid var(--line2); color:var(--fg); overflow-wrap:anywhere; }
+.subfull .cpy { position:absolute; top:4px; right:0; width:32px; height:30px; min-height:30px; padding:0; justify-content:center; color:var(--faint); border-color:transparent; }
+.subfull .txt { padding-right:34px; }
 @media (max-width:420px) { .subtime { font-size:11.5px; } .subs .subbtn { gap:10px; } .subdet { margin-left:12px; } }
 @media (prefers-reduced-motion:reduce) { .subring, .subpulse { animation:none; } }
 /* builder proposal card */

@@ -148,7 +148,7 @@ function ticker() { tickAll(); if (!tickTimer && cur && !document.hidden && docu
 function timed(tag, cls, since, pre, until) { const x = el(tag, cls); x.dataset.since = String(since); x.dataset.pre = pre; if (until) x.dataset.until = String(until); return x; }
 document.addEventListener('visibilitychange', ticker);
 function addEvent(box, e, chat = false) {
-  if (chat && e.type === 'subagents') return subCards(box, e.list);
+  if (chat && e.type === 'subagents') return subCards(box, e.list, box.run);
   if (chat && e.parent) return; // a sub-agent's own steps show on its card, not as the lead's line
   if (chat && e.type === 'tool_result') return; // commands and their output only in the run detail
   if (chat && e.type === 'tool' && e.agent) return; // the card says it
@@ -175,7 +175,9 @@ function addEvent(box, e, chat = false) {
 // The live bubble keeps them first; a finished reply folds them into one "n sub-agents" row.
 const STATE = { running: 'Running', done: 'Finished', failed: 'Failed' };
 const subOpen = new Set(); // ids of rows the reader unfolded; live updates rebuild the rows and keep them open
-function subItem(a) {
+const subFull = new Map(); // id -> full sub-agent (steps, report) from the run detail; finished ones stay cached, running ones are re-fetched on each open
+const subBusy = new Set();
+function subItem(a, run) {
   const item = el('div', 'subitem ' + a.status), btn = el('button', 'subbtn'), av = el('span', 'subav'), mid = el('span', 'submid'), end = el('span', 'subend');
   const title = el('span', 'subtitle', a.description || a.type || 'Sub-agent'), line = el('span', 'subline');
   const time = el('span', 'subtime'), det = el('div', 'subdet');
@@ -195,16 +197,57 @@ function subItem(a) {
   const facts = [a.type && ['Type', a.type], ['Steps', String(a.steps ?? 0)], a.startedAt && ['Duration', dur((a.endedAt ?? Date.now()) - a.startedAt)]].filter(Boolean);
   const dl = el('dl', 'subfacts'); for (const [k, v] of facts) dl.append(el('dt', null, k), el('dd', null, v));
   det.append(dl);
-  if (a.summary) det.append(el('p', 'subreport', a.summary));
-  const sync = () => { const o = subOpen.has(a.id); det.hidden = !o; btn.setAttribute('aria-expanded', String(o)); };
-  btn.onclick = () => { subOpen.has(a.id) ? subOpen.delete(a.id) : subOpen.add(a.id); sync(); };
+  const rep = a.summary ? el('p', 'subreport', a.summary) : null, ext = el('div', 'subext');
+  if (rep) det.append(rep);
+  det.append(ext);
+  const fill = () => { // steps + full report once loaded; ids/stepList can be missing on old runs
+    const d = subFull.get(a.id), kids = [];
+    if (subBusy.has(a.id) && !d) kids.push(el('div', 'step', 'Loading…'));
+    else if (d?.error) kids.push(el('div', 'step err', d.error));
+    else if (d) {
+      if (d.stepList?.length) {
+        const ul = el('ul', 'substeps'); ul.setAttribute('aria-label', 'Steps');
+        for (const s of d.stepList) {
+          const m = s.ok === true ? ['✓', 'ok'] : s.ok === false ? ['✕', 'failed'] : ['…', 'pending'], li = el('li', 'substep ' + m[1]);
+          const mk = el('span', 'submark', m[0]); mk.setAttribute('aria-label', m[2]);
+          li.append(mk, el('span', 'subsum', s.summary || s.tool || 'Step'));
+          if (s.at) li.append(el('span', 'subat', clock(s.at)));
+          ul.append(li);
+        }
+        kids.push(ul);
+      }
+      if (d.result) {
+        if (rep) rep.hidden = true;
+        const r = el('div', 'subfull'), t = el('div', 'txt'); t.innerHTML = renderMarkdown(d.result); // renderMarkdown escapes first
+        r.append(t, copyBtn(d.result)); kids.push(r);
+      }
+    }
+    ext.replaceChildren(...kids);
+  };
+  const load = async () => {
+    if (!run?.id || !a.id || subBusy.has(a.id)) return;
+    subBusy.add(a.id); fill();
+    try { const { subagents = [] } = await api(`/runs/${enc(run.bot)}/${enc(run.id)}`); const d = subagents.find(x => x.id === a.id); subFull.set(a.id, d ?? { error: 'No details saved for this sub-agent.' }); }
+    catch (e) { subFull.set(a.id, { error: e.message }); }
+    subBusy.delete(a.id); const d = subFull.get(a.id); d.stale = d.status === 'running' || !!d.error; // finished ones stay cached
+    document.querySelectorAll('.subitem').forEach(x => x.refill?.(a.id));
+  };
+  item.refill = id => { if (id === a.id) fill(); };
+  const sync = () => {
+    const o = subOpen.has(a.id); det.hidden = !o; btn.setAttribute('aria-expanded', String(o));
+    if (o) { fill(); if (!subFull.has(a.id)) load(); }
+  };
+  btn.onclick = () => {
+    const was = subOpen.has(a.id); was ? subOpen.delete(a.id) : subOpen.add(a.id);
+    sync(); if (!was && subFull.get(a.id)?.stale) load(); // running or failed before: fetch again
+  };
   sync(); item.append(btn, det);
   return item;
 }
-function subCards(box, list) {
+function subCards(box, list, run) {
   let w = box.querySelector(':scope > .subs');
   if (!w) { w = el('div', 'subs'); box.prepend(w); }
-  w.replaceChildren(...list.map(subItem)); ticker();
+  w.replaceChildren(...list.map(a => subItem(a, run))); ticker();
 }
 // Finished reply: "2 sub-agents" row, unfolds to the task rows (the run record keeps them).
 function subRow(run) {
@@ -214,7 +257,7 @@ function subRow(run) {
   const txt = list.length + (list.length === 1 ? ' sub-agent' : ' sub-agents');
   b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-label', 'Show sub-agents: ' + txt);
   b.append(icon('spark', 14), txt, icon('chev', 12));
-  box.hidden = true; box.append(...list.map(subItem)); ticker();
+  box.hidden = true; box.append(...list.map(a => subItem(a, run))); ticker();
   b.onclick = () => { box.hidden = !box.hidden; b.setAttribute('aria-expanded', String(!box.hidden)); };
   wrap.append(b, box);
   return wrap;
@@ -223,7 +266,7 @@ function subRow(run) {
 function closeStream() { if (es) es.close(); es = null; }
 
 function stream(run, box) {
-  closeStream();
+  closeStream(); box.run = run;
   es = new EventSource(`/api/runs/${enc(run.bot)}/${enc(run.id)}/events`);
   es.onmessage = m => {
     try {

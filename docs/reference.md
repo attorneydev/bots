@@ -81,7 +81,7 @@ A sub-agent started with `run_in_background` gets an immediate ACK as tool_resul
 
 `subagents(events)` items: `{id, type, description, status, steps, lastStep, startedAt, endedAt, result, stepList}`; `result` is the final text (<= 4000), `stepList` its last 50 own tool calls `[{tool, summary, at, ok}]` (`ok` null until the result arrives).
 
-Where it goes: the live SSE `/api/runs/:bot/:id/events` strips `inputFull`/`resultFull`/`task.summary` and sends `{type:'subagents', list}` with `result` but no `stepList`. `GET /api/runs/:bot/:id` returns `{run, events, subagents}` with everything (full fields and `stepList`). The saved `run.subagents` has neither `result` nor `stepList`.
+Where it goes: the live SSE `/api/runs/:bot/:id/events` strips `inputFull`/`resultFull`/`task.summary` and sends `{type:'subagents', list}` with `result` but no `stepList`. `GET /api/runs/:bot/:id` returns `{run, events, subagents}` with everything (full fields and `stepList`). The saved `run.subagents` has neither `result` nor `stepList`. The app loads them lazily from the run detail when a sub-agent row is opened (steps list plus the full report with a Copy button; finished ones are cached, running ones re-fetched on each open).
 
 ### Secrets (vault) and `secret-run`
 
