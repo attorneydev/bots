@@ -433,6 +433,24 @@ function secretCard(bot, r) {
   return card;
 }
 
+// The bot asked a multiple-choice question: a tap sends the option as the owner's next message (the server then drops the question).
+function questionCard(bot, q) {
+  const card = el('div', 'card ask'), head = el('div', 'row'), x = el('button', 'mini', 'Dismiss'), err = el('div', 'err-text'), opts = el('div', 'ask-opts');
+  const id = 'q-' + q.id;
+  card.setAttribute('role', 'group'); card.setAttribute('aria-labelledby', id);
+  head.append(Object.assign(el('div', 'name body', q.question), { id }), x);
+  const done = async fn => {
+    for (const b of card.querySelectorAll('button')) b.disabled = true;
+    err.textContent = '';
+    try { await fn(); card.remove(); forceEnd = true; try { await loadChat(); } finally { forceEnd = false; } }
+    catch (e) { err.textContent = 'Error: ' + (REASON[e.message] || e.message); for (const b of card.querySelectorAll('button')) b.disabled = false; }
+  };
+  x.setAttribute('aria-label', 'Dismiss question'); x.onclick = () => done(() => api(`/bots/${enc(bot)}/question`, undefined, 'DELETE'));
+  for (const o of q.options) { const b = el('button', 'pri', o); b.onclick = () => done(() => api(`/bots/${enc(bot)}/messages`, { text: o })); opts.append(b); }
+  card.append(head, opts, err);
+  return card;
+}
+
 function renderChat(d) {
   markSeen(d.bot);
   $('ctitle').textContent = d.bot.displayName || d.bot.name; $('ctitle').dataset.name = d.bot.name; paintAvatar($('cav'), d.bot.displayName || d.bot.name);
@@ -440,7 +458,7 @@ function renderChat(d) {
   $('cstat').className = 'stat ' + (busy ? 'run' : 'mut');
   $('cstat').replaceChildren(...(busy ? [el('i', 'dot pulse'), 'running']
     : [d.bot.status === 'paused' ? 'paused' : 'idle' + (d.bot.nextRun ? ' · next: ' + when(d.bot.nextRun) : '')]));
-  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status]), (d.secretRequests ?? []).map(r => r.name), answerOnly()]);
+  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status]), (d.secretRequests ?? []).map(r => r.name), d.question && [d.question.id, d.question.question], answerOnly()]);
   if (sig === lastSig) return;
   lastSig = sig;
   const box = $('msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -479,6 +497,7 @@ function renderChat(d) {
   }
   if (!runs.length) box.append(el('div', 'empty', d.bot.name === 'builder' ? 'Describe the bot you want: what it should do, how often, and for which project.' : 'No messages yet'));
   for (const r of d.secretRequests ?? []) box.append(secretCard(d.bot.name, r));
+  if (d.question) box.append(questionCard(d.bot.name, d.question));
   if (live) stream(active, live); else closeStream();
   ticker();
   $('stop').hidden = !active; $('stop').onclick = active ? () => api(`/runs/${enc(active.bot)}/${enc(active.id)}/stop`, {}).catch(e => alert(e.message)) : null;

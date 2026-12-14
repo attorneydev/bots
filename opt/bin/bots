@@ -13,6 +13,7 @@ const USAGE = `usage:
   bots secret-run ID [--name VALUE ...] [< stdin text]
   bots secret-ask NAME --label TEXT [--why TEXT]
   bots secret-ask --list
+  bots ask "QUESTION" --option A --option B [--option C] [--option D]   (2-4 options, then end your turn)
   bots tools
   bots command set ID < manifest.json
   bots command list | remove ID | enable ID | disable ID
@@ -93,6 +94,11 @@ else if (cmd === 'notify' && rest.length >= 1) req = { cmd, args: [], data: { te
 else if (cmd === 'secret-run' && rest[0]) req = { cmd, args: [rest[0]], data: secretFlags(rest.slice(1)) };
 else if (cmd === 'secret-ask' && rest[0] === '--list' && rest.length === 1) req = { cmd, args: ['--list'], data: {} };
 else if (cmd === 'secret-ask' && rest[0] && !rest[0].startsWith('-')) req = { cmd, args: [rest[0]], data: namedFlags(rest.slice(1), ['label', 'why']) };
+else if (cmd === 'ask' && rest[0] && !rest[0].startsWith('-')) {
+  const options = [];
+  for (let i = 1; i < rest.length; i += 2) { if (rest[i] !== '--option' || rest[i + 1] === undefined) die(USAGE); options.push(rest[i + 1]); }
+  req = { cmd, args: [], data: { question: rest[0], options } };
+}
 else if (cmd === 'tools' && rest.length === 0) req = { cmd, args: [], data: {} };
 else if (cmd === 'command' && (rest[0] === 'list' ? rest.length === 1 : ['set', 'remove', 'enable', 'disable'].includes(rest[0]) && rest[1] && rest.length === 2)) req = { cmd, args: rest, data: {} };
 else if (cmd === 'command' && rest[0] === 'use' && rest[1]) req = { cmd, args: ['use', rest[1]], data: namedFlags(rest.slice(2), ['as']) };

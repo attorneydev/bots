@@ -74,3 +74,8 @@ test('secret-ask, tools, command and tool requests', async () => {
   assert.deepEqual((await run(['tool', 'publish', 'lib', '--description', 'D'])).req, { cmd: 'tool', args: ['publish', 'lib'], data: { description: 'D' } });
   for (const argv of [['secret-ask', 'tok', '--bogus', 'x'], ['command', 'remove'], ['tool', 'publish']]) assert.equal((await run(argv)).req, null);
 });
+
+test('ask: question and options', async () => {
+  assert.deepEqual((await run(['ask', 'Which?', '--option', 'A', '--option', 'B'])).req, { cmd: 'ask', args: [], data: { question: 'Which?', options: ['A', 'B'] } });
+  for (const argv of [['ask'], ['ask', 'Q', '--opt', 'A'], ['ask', 'Q', '--option'], ['ask', '--option', 'A']]) assert.equal((await run(argv)).req, null, argv.join(' '));
+});

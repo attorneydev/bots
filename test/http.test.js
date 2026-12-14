@@ -379,3 +379,10 @@ test('files: a chat attachment lands in the bot ctl dir, 0640, old ones are swep
   assert.equal((await post('/api/bots/news/files', { name: 'a', data: '' })).status, 400);
   assert.equal((await post('/api/bots/news/messages', { text: 'x'.repeat(70000) })).status, 413); // the big limit is for files only
 });
+
+test('DELETE reaches features only; built-ins stay GET/POST', async () => {
+  assert.equal((await req('DELETE', '/api/boom', POST)).status, 418);
+  assert.equal((await req('DELETE', '/api/state', POST)).status, 404);
+  assert.equal((await req('DELETE', '/api/state', GOOD)).status, 415); // same gate as POST
+  assert.equal((await req('PUT', '/api/state', POST)).status, 405);
+});

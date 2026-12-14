@@ -64,6 +64,40 @@ test('secret-ask: limits and bad input', async () => {
   assert.equal((await t.ask('mybot', 's1x', { label: 'renamed' })).requested, true); // the same name replaces, not adds
 });
 
+test('ask: stores, replaces, validates, limits, notifies; owner message and DELETE clear it', async () => {
+  const t = setup(), q = JSON.parse(JSON.stringify({ question: ' Ship it? ', options: ['Now', ' Later '] }));
+  const r = await t.c.ask('mybot', [], q);
+  assert.equal(r.ok, true);
+  assert.deepEqual(t.notes, [['mybot', 'question: Ship it?']]);
+  const get = () => { const ctx = { seg: ['bots', 'mybot'], method: 'GET', send: (c, b) => { ctx.out = b; } }; t.f.route(ctx); return ctx.out.question; };
+  const first = get();
+  assert.deepEqual([first.question, first.options, first.id.length > 3], ['Ship it?', ['Now', 'Later'], true]);
+  await t.c.ask('mybot', [], { question: 'Second?', options: ['x', 'y', 'z', 'w'] });
+  assert.equal(get().question, 'Second?'); // a newer ask replaces
+  assert.equal(t.notes.length, 2);
+  for (const d of [{ options: ['a', 'b'] }, { question: 'q'.repeat(301), options: ['a', 'b'] }, { question: 'q', options: ['a'] }, { question: 'q', options: ['a', 'b', 'c', 'd', 'e'] }, { question: 'q', options: ['a', 'a'] }, { question: 'q', options: ['a', 'x'.repeat(81)] }, { question: 'q', options: ['a', 'b\n'] }, { question: 'q\x07', options: ['a', 'b'] }]) {
+    assert.equal((await t.c.ask('mybot', [], d)).ok, false, JSON.stringify(d).slice(0, 60));
+  }
+  const body = { text: 'hi' };
+  assert.equal(t.f.route({ seg: ['bots', 'mybot', 'messages'], method: 'POST', body: { text: '  ' } }), false);
+  assert.equal(get().question, 'Second?'); // an empty message does not count
+  assert.equal(t.f.route({ seg: ['bots', 'mybot', 'messages'], method: 'POST', body }), false); // falls through to the built-in send
+  assert.equal(get(), null);
+  await t.c.ask('mybot', [], q);
+  const del = { seg: ['bots', 'mybot', 'question'], method: 'DELETE', send: (c, b) => { del.out = [c, b]; } };
+  assert.equal(t.f.route(del), true);
+  assert.deepEqual(del.out, [200, { ok: true }]);
+  assert.equal(get(), null);
+  assert.equal(t.f.route({ seg: ['bots', 'nobody', 'question'], method: 'DELETE' }), false);
+});
+
+test('ask: shares the hourly rate limit', async () => {
+  const t = setup();
+  for (let i = 0; i < 30; i++) assert.equal((await t.c.ask('mybot', [], { question: `q${i}`, options: ['a', 'b'] })).ok, true);
+  assert.match((await t.c.ask('mybot', [], { question: 'x', options: ['a', 'b'] })).error, /rate limited/);
+  assert.match((await t.ask('mybot', 'tok-x', { label: 'x' })).error, /rate limited/);
+});
+
 test('command set: accepted manifest, refusals', async () => {
   const t = setup({ ops: { 'op-cmd': { argv: ['/b'] } } });
   assert.deepEqual(t.cmd('mybot', 'set', 'ha-state', man(t, { allowHosts: ['10.9.9.20', '10.0.0.0/24', 'fd00::5'] })), { ok: true });
