@@ -21,8 +21,13 @@ async function render(msg) {
         btn.disabled = true;
         try {
           const r = await api(`/connectors/${enc(c.id)}/oauth/start`, {});
-          window.open(r.url);
-          render();
+          const fallback = el('div', 'card');
+          const link = el('a', null, 'Open authorization page');
+          link.href = r.url;
+          link.rel = 'noopener noreferrer';
+          fallback.append(link, el('div', 'hint', 'If the page did not open automatically, tap the link above.'));
+          s.main.replaceChildren(box, fallback);
+          window.location.assign(r.url);
         } catch (e) { render(e.message); }
       };
       row.append(btn);
@@ -33,4 +38,7 @@ async function render(msg) {
   s.main.replaceChildren(box);
 }
 
+window.addEventListener('focus', () => {
+  if (document.getElementById('connectors')?.classList.contains('open')) render();
+});
 menu('Connectors', () => { s.open(); render(); });
