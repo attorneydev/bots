@@ -17,7 +17,7 @@ bot's instructions. Fields:
 | `timeoutMin` | 30 | 1-120 |
 | `priority` | false | boolean |
 | `maintainer` | false | boolean, only with preset `sre`: the run may write `BOTS_OPT` and the live checkout (see The SRE preset) |
-| `maxRunsPerHour` | 6 | 1-60 |
+| `maxRunsPerHour` | 6 | 1-60; counts scheduled and resumed runs, not the owner's chat messages |
 | `schedule` | `[]` | up to 20 entries (see `lib/schedule.js`) |
 | `commands` | `[]` | up to 20 ids of `secret-run` commands the bot may call (see Secrets) |
 

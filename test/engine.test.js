@@ -487,8 +487,8 @@ test('recover re-enqueues queued runs oldest first, not in readdir order', async
 
 test('refused submits create no files', () => {
   const t = mk({ bots: { alpha: { maxRunsPerHour: 1 } } });
-  assert.ok(t.engine.submit('alpha', { prompt: 'a' }).ok);
-  assert.deepEqual(t.engine.submit('alpha', { prompt: 'b' }), { ok: false, reason: 'breaker' });
+  assert.ok(t.engine.submit('alpha', { trigger: 'schedule', prompt: 'a' }).ok);
+  assert.deepEqual(t.engine.submit('alpha', { trigger: 'schedule', prompt: 'b' }), { ok: false, reason: 'breaker' });
   const d = path.join(t.cfg.serverDir, 'runs', 'alpha');
   assert.equal(fs.readdirSync(d).filter(f => f.endsWith('.json')).length, 1);
 });
@@ -523,10 +523,10 @@ test('an interrupted run notifies', async () => {
   assert.match(n[0].text, new RegExp(`${a.run.id}.*not resumed`));
 });
 
-test('a refused scheduled submit notifies; a chat refusal does not', () => {
+test('a refused scheduled submit notifies; owner chat is not limited by the breaker', () => {
   const t = mk({ bots: { alpha: { maxRunsPerHour: 1 } } });
   assert.ok(t.engine.submit('alpha', { trigger: 'schedule', prompt: 'a' }).ok);
-  assert.equal(t.engine.submit('alpha', { trigger: 'chat', prompt: 'b' }).reason, 'breaker');
+  assert.ok(t.engine.submit('alpha', { trigger: 'chat', prompt: 'b' }).ok);
   assert.equal(t.engine.notifications().length, 0);
   assert.equal(t.engine.submit('alpha', { trigger: 'schedule', prompt: 'c' }).reason, 'breaker');
   const n = t.engine.notifications();
