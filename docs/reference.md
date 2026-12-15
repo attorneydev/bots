@@ -141,9 +141,12 @@ one, then a library tool, and writes its own only after that (see `templates/_co
 
 A bot can use a remote MCP server (streamable HTTP) without ever holding its credentials. The owner defines connectors in
 `<BOTS_HOME>/_connectors.json` (mode 600, read on each call; example in `examples/connectors.json`, Mixpanel EU) and lists
-the ids in the bot's `bot.json`: `"connectors": ["mixpanel"]`. Each entry has an `https` `url`, `auth`
-(`scheme`, `user`, `secret`; the last two are vault refs `shared:<name>` or `bot:<name>`; the header is
-`<scheme> base64(user:secret)`) and `allowTools`.
+the ids in the bot's `bot.json`: `"connectors": ["mixpanel"]`. Each entry has an `https` `url`,
+`auth` and `allowTools`. Basic auth uses `scheme`, `user` and `secret` (the last two are vault refs
+`shared:<name>` or `bot:<name>`; optionally `"type": "basic"`; the header is `<scheme> base64(user:secret)`).
+OAuth MCP servers use `"auth": {"type": "oauth"}`; credentials are kept server-side in
+`<BOTS_SECRETS>/_oauth/<id>.json` (never in bot secrets), and OAuth requires `BOTS_PUBLIC_URL` to be set to the
+public HTTPS origin of this server (its host and port must be in `BOTS_HOSTS`).
 
 The run's `mcp.json` points Claude Code at `bots mcp <id>`, a stdio bridge that only talks to the bot's ctl socket. The
 server checks that the bot lists the connector, reads the vault, calls the upstream and returns the reply; credentials never

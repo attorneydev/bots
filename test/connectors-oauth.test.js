@@ -337,6 +337,31 @@ test('oauth mcp: stale in-flight refresh cannot overwrite a newer authorization 
   assert.equal(stored.refresh_token, 'RT-FRESH');
 });
 
+test('oauth mcp: refresh write failure returns not authorized without unhandledRejection', async t => {
+  const now = 15_000_000;
+  const fetchFn = async url => {
+    if (url === 'https://auth.example.com/token') return json({ access_token: 'AT-NEW', refresh_token: 'RT-NEW', expires_in: 3600 });
+    throw new Error('unexpected upstream call');
+  };
+  const s = setup({ now: () => now, fetchFn });
+  s.seedRecord({ generation: 1, expires_at: now + 1000, access_token: 'AT-OLD', refresh_token: 'RT-OLD' });
+  const unhandled = [];
+  const onUnhandled = reason => { unhandled.push(reason); };
+  process.on('unhandledRejection', onUnhandled);
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(fs, 'writeSync', () => 1);
+  try {
+    const r = await s.f.ctl.mcp('alpha', ['mixpanel'], { message: { jsonrpc: '2.0', id: 1, method: 'ping' } });
+    await new Promise(r => setImmediate(r));
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(r.messages[0].error.message, 'connector not authorized: owner must connect it in Settings');
+    assert.deepEqual(unhandled, []);
+    assert.equal(JSON.parse(fs.readFileSync(s.recordFile('mixpanel'), 'utf8')).access_token, 'AT-OLD');
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
 test('oauth binding: changed connector URL rejects before use; tampered issuer fails integrity check', async () => {
   const fetchFn = makeFetch({ routes: { [CONN_URL]: () => json({ jsonrpc: '2.0', id: 1, result: { ok: true } }) } });
   const mcpCalls = [];
@@ -475,32 +500,43 @@ test('oauth start: reuses client_id only for the same url and issuer', async () 
   assert.equal(regCalls.length, 1);
 });
 
-test('oauth start: BOTS_PUBLIC_URL is required, https, and its host must be configured or loopback', async () => {
+test('oauth start: BOTS_PUBLIC_URL is required, https, host+port match configured hosts, exact loopback only', async () => {
   const calls = [];
   let s = setup({ fetchFn: makeFetch({ calls }), publicUrl: null });
   let r = await s.start();
   assert.equal(r.code, 400);
   assert.match(r.error, /set BOTS_PUBLIC_URL/);
   assert.equal(calls.length, 0);
-  for (const bad of ['http://bots.example', 'https://evil.example', 'https://bots.example/path', 'not a url']) {
+  for (const bad of ['http://bots.example', 'https://evil.example', 'https://bots.example/path', 'not a url', 'https://bots.example:444', 'https://127.0.0.2:8787']) {
     s = setup({ fetchFn: makeFetch({ calls }), publicUrl: bad });
     r = await s.start();
     assert.equal(r.code, 400, bad);
     assert.equal(calls.length, 0);
   }
-  s = setup({ fetchFn: makeFetch(), publicUrl: 'https://127.0.0.1:8787', hosts: 'bots.example' });
-  r = await s.start();
-  assert.equal(r.code, 200);
+  for (const [url, hosts] of [['https://bots.example:8443', 'bots.example:8443'], ['https://localhost:9443', 'bots.example'], ['https://127.0.0.1:8787', 'bots.example'], ['https://[::1]:8787', 'bots.example']]) {
+    s = setup({ fetchFn: makeFetch(), publicUrl: url, hosts });
+    r = await s.start();
+    assert.equal(r.code, 200, `${url} with ${hosts}`);
+  }
 });
 
 test('oauth SSRF: private, loopback, link-local, CGNAT/tailnet, reserved IPv4/IPv6 and DNS-resolved private destinations are refused', async () => {
-  const blocked = ['https://127.0.0.1/meta', 'https://10.0.0.5/meta', 'https://172.16.1.1/meta', 'https://192.168.1.1/meta', 'https://169.254.169.254/meta', 'https://100.64.0.1/meta', 'https://0.0.0.0/meta', 'https://224.0.0.1/meta', 'https://[::1]/meta', 'https://[fe80::1]/meta', 'https://[fc00::1]/meta', 'https://[::ffff:127.0.0.1]/meta', 'https://[2001:db8::1]/meta', 'https://[ff02::1]/meta'];
+  const blocked = ['https://127.0.0.1/meta', 'https://10.0.0.5/meta', 'https://172.16.1.1/meta', 'https://192.168.1.1/meta', 'https://169.254.169.254/meta', 'https://100.64.0.1/meta', 'https://0.0.0.0/meta', 'https://224.0.0.1/meta', 'https://[::]/meta', 'https://[::1]/meta', 'https://[100::1]/meta', 'https://[2001:1::1]/meta', 'https://[2001:db8::1]/meta', 'https://[fe80::1]/meta', 'https://[fc00::1]/meta', 'https://[::ffff:127.0.0.1]/meta', 'https://[::ffff:10.0.0.1]/meta', 'https://[64:ff9b::127.0.0.1]/meta', 'https://[64:ff9b::10.0.0.1]/meta', 'https://[ff02::1]/meta'];
   for (const dest of blocked) {
     const calls = [];
     const s = setup({ fetchFn: makeFetch({ calls, header: `Bearer resource_metadata="${dest}"` }) });
     const r = await s.start();
     assert.equal(r.code, 502, dest);
     assert.deepEqual(calls.map(c => c.url), [CONN_URL], dest);
+  }
+  // mapped and NAT64 IPv6 with public embedded IPv4 are permitted by the destination policy
+  for (const dest of ['https://[::ffff:93.184.216.34]/meta', 'https://[64:ff9b::93.184.216.34]/meta']) {
+    const calls = [];
+    const s = setup({ fetchFn: makeFetch({ calls, header: `Bearer resource_metadata="${dest}"` }) });
+    const r = await s.start();
+    assert.equal(r.code, 502, dest); // mock has no route for this metadata URL, but the policy fetched it
+    assert.ok(calls.length > 1, dest);
+    assert.ok(calls.some(c => c.url !== CONN_URL), dest);
   }
   // non-https metadata URL is refused without fetching it
   const httpCalls = [];
@@ -515,9 +551,10 @@ test('oauth SSRF: private, loopback, link-local, CGNAT/tailnet, reserved IPv4/IP
   assert.equal(r.code, 502);
   assert.ok(!calls.some(c => c.url.includes('internal.example')));
   // registration endpoint pointing to a private address is refused
-  const regCalls = [];
+  const regCalls = [], privateHits = [], regCallsAll = [];
   const s2 = setup({ fetchFn: makeFetch({
-    regCalls,
+    regCalls, calls: regCallsAll,
+    routes: { 'https://127.0.0.1/register': () => { privateHits.push(1); return json({ client_id: 'private' }); } },
     authMeta: {
       issuer: 'https://auth.example.com', authorization_endpoint: 'https://auth.example.com/authorize', token_endpoint: 'https://auth.example.com/token', registration_endpoint: 'https://127.0.0.1/register', code_challenge_methods_supported: ['S256'],
     },
@@ -525,6 +562,8 @@ test('oauth SSRF: private, loopback, link-local, CGNAT/tailnet, reserved IPv4/IP
   const r2 = await s2.start();
   assert.equal(r2.code, 502);
   assert.equal(regCalls.length, 0);
+  assert.equal(privateHits.length, 0);
+  assert.equal(regCallsAll.filter(c => c.url === 'https://127.0.0.1/register').length, 0);
 });
 
 test('oauth callback: bad state, provider error, issuer mismatch and config change store nothing', async () => {
@@ -592,6 +631,80 @@ test('oauth callback: bad state, provider error, issuer mismatch and config chan
   r = await badTokenS.callback({ code: 'c1', state: stateBad });
   assert.equal(r.code, 400);
   assert.equal(fs.existsSync(badTokenS.recordFile('mixpanel')), false);
+});
+
+test('oauth callback: config or metadata changes during code exchange do not write stale records', async () => {
+  let s;
+  let tokenEndpoint = 'https://auth.example.com/token';
+  let mutateOnToken = null;
+  const fetchFn = async (url, init = {}) => {
+    if (url === CONN_URL) return new Response('', { status: 401, headers: { 'www-authenticate': 'Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"' } });
+    if (url === RESOURCE_META_URL) return json({ resource: CONN_URL, authorization_servers: ['https://auth.example.com'], scopes_supported: ['read'] });
+    if (url === 'https://auth.example.com/.well-known/oauth-authorization-server') {
+      return json({
+        issuer: 'https://auth.example.com',
+        authorization_endpoint: 'https://auth.example.com/authorize',
+        token_endpoint: tokenEndpoint,
+        registration_endpoint: 'https://auth.example.com/register',
+        code_challenge_methods_supported: ['S256'],
+      });
+    }
+    if (url === 'https://auth.example.com/register') return json({ client_id: 'cid-1' });
+    if (url === 'https://auth.example.com/token' || url === 'https://auth.example.com/token2') {
+      if (mutateOnToken) { const fn = mutateOnToken; mutateOnToken = null; fn(); }
+      return json({ access_token: 'AT-1', refresh_token: 'RT-1', expires_in: 3600 });
+    }
+    return new Response('', { status: 404 });
+  };
+  s = setup({ fetchFn });
+  // connector URL changes while the code exchange is in flight
+  let st = await s.start();
+  let state = new URL(st.data.url).searchParams.get('state');
+  mutateOnToken = () => fs.writeFileSync(path.join(s.cfg.home, '_connectors.json'), JSON.stringify({ mixpanel: { ...OAUTH, url: 'https://other.example.com/mcp' } }));
+  let r = await s.callback({ code: 'c1', state });
+  assert.equal(r.code, 400);
+  assert.equal(fs.existsSync(s.recordFile('mixpanel')), false);
+  // authorization server metadata endpoint changes while the exchange is in flight
+  fs.writeFileSync(path.join(s.cfg.home, '_connectors.json'), JSON.stringify({ mixpanel: OAUTH }));
+  st = await s.start();
+  state = new URL(st.data.url).searchParams.get('state');
+  mutateOnToken = () => { tokenEndpoint = 'https://auth.example.com/token2'; };
+  r = await s.callback({ code: 'c1', state });
+  assert.equal(r.code, 400);
+  assert.equal(fs.existsSync(s.recordFile('mixpanel')), false);
+});
+
+test('oauth callback: iss is required when advertised, accepted as optional otherwise', async () => {
+  const baseMeta = {
+    issuer: 'https://auth.example.com',
+    authorization_endpoint: 'https://auth.example.com/authorize',
+    token_endpoint: 'https://auth.example.com/token',
+    registration_endpoint: 'https://auth.example.com/register',
+    code_challenge_methods_supported: ['S256'],
+  };
+  const required = setup({ fetchFn: makeFetch({ authMeta: { ...baseMeta, authorization_response_iss_parameter_supported: true } }) });
+  let st = await required.start();
+  let state = new URL(st.data.url).searchParams.get('state');
+  let r = await required.callback({ code: 'c1', state });
+  assert.equal(r.code, 400);
+  assert.equal(fs.existsSync(required.recordFile('mixpanel')), false);
+  st = await required.start();
+  state = new URL(st.data.url).searchParams.get('state');
+  r = await required.callback({ code: 'c1', state, iss: 'https://wrong.example' });
+  assert.equal(r.code, 400);
+  assert.equal(fs.existsSync(required.recordFile('mixpanel')), false);
+  st = await required.start();
+  state = new URL(st.data.url).searchParams.get('state');
+  r = await required.callback({ code: 'c1', state, iss: 'https://auth.example.com' });
+  assert.equal(r.code, 200);
+  assert.equal(fs.existsSync(required.recordFile('mixpanel')), true);
+
+  const optional = setup({ fetchFn: makeFetch({ authMeta: baseMeta }) });
+  st = await optional.start();
+  state = new URL(st.data.url).searchParams.get('state');
+  r = await optional.callback({ code: 'c1', state });
+  assert.equal(r.code, 200);
+  assert.equal(fs.existsSync(optional.recordFile('mixpanel')), true);
 });
 
 test('oauth callback: exchanges with PKCE verifier, stores one 0600 record, leaves claude-token intact', async () => {

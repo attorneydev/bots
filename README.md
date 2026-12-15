@@ -118,6 +118,7 @@ Set in `/etc/default/bots` (mode 0600, no secrets in it); `install.sh` writes it
 | `BOTS_OPT` | `/opt/bots` | installed runtime: guard, wrapper, Claude CLI |
 | `BOTS_HOSTS` | `127.0.0.1:PORT,localhost:PORT` | accepted `Host` headers (add your tailnet name) |
 | `BOTS_TS_USER` | unset | required Tailscale login; unset = no check |
+| `BOTS_PUBLIC_URL` | unset | public HTTPS origin for connector OAuth callbacks (host and port must be in `BOTS_HOSTS`; loopback only `localhost`, `127.0.0.1`, `[::1]`) |
 | `BOTS_LIMIT_HOLD_MIN` | `30` | minutes all bots wait after a usage-limit hit |
 | `BOTS_SUDO` | `sudo` | sudo binary |
 | `BOTS_METRICS_OUT` | `/var/lib/bots-metrics/bots.prom` | metrics file written by `deploy/bots-metrics.sh` |
