@@ -11,10 +11,18 @@ import { fileURLToPath } from 'node:url';
 const SOCKET_TIMEOUT = 30_000;
 const ACTIONS = ['trash', 'archive', 'important', 'read'];
 const MAX_BODY_TEXT = 20_000;
-const MAX_ATTACH_TEXT = 50_000;
+const MAX_ATTACH_TEXT = 40_000;
 const JSON_LIMIT = 60_000;
 const MAX_PDF_SIZE = 10 * 1024 * 1024;
 const MAX_PDF_STDOUT = 2 * 1024 * 1024;
+const MAX_MESSAGE_SIZE = 25 * 1024 * 1024;
+const MAX_ATTACH_BYTES_TOTAL = 30 * 1024 * 1024;
+const MAX_MIME_DEPTH = 10;
+const MAX_MIME_PARTS = 300;
+const MAX_HTML_INPUT = 300_000;
+const MAX_LISTED_ATTACHMENTS = 50;
+const MAX_FILENAME = 200;
+const GET_DEADLINE_MS = 40_000;
 const q = s => `"${s.replace(/[\\"]/g, '\\$&')}"`;
 
 export function parseArgs(argv) {
@@ -97,12 +105,41 @@ export function stripHtml(html) {
 }
 
 export function htmlToText(html) {
-  const s = String(html)
-    .replace(/<(script|style|head)\b[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<br\b[^>]*>/gi, '\n')
-    .replace(/<\/(p|div|tr|li)\b[^>]*>/gi, '\n')
-    .replace(/<[^>]*>/g, ' ').replace(/\r\n?/g, '\n');
-  return decodeEntities(s).split('\n').map(l => l.replace(/[ \t\f\v]+/g, ' ').trim()).join('\n')
+  const src = String(html).slice(0, MAX_HTML_INPUT);
+  const lower = src.replace(/[A-Z]/g, c => c.toLowerCase());
+  const n = src.length;
+  let out = '', i = 0;
+  while (i < n) {
+    if (src[i] !== '<') {
+      const next = src.indexOf('<', i);
+      const end = next < 0 ? n : next;
+      out += src.slice(i, end);
+      i = end;
+      continue;
+    }
+    const gt = src.indexOf('>', i + 1);
+    if (gt < 0) { out += src.slice(i); break; }
+    let p = i + 1;
+    while (p < gt && /\s/.test(src[p])) p++;
+    const closing = src[p] === '/';
+    if (closing) p++;
+    let q = p;
+    while (q < gt && /[A-Za-z0-9]/.test(src[q])) q++;
+    const name = lower.slice(p, q);
+    if (!closing && (name === 'script' || name === 'style' || name === 'head')) {
+      const close = lower.indexOf(`</${name}`, gt + 1);
+      if (close < 0) { out += ' '; break; }
+      const closeGt = src.indexOf('>', close);
+      i = closeGt < 0 ? n : closeGt + 1;
+      out += ' ';
+      continue;
+    }
+    if (name === 'br') out += '\n';
+    else if (closing && (name === 'p' || name === 'div' || name === 'tr' || name === 'li')) out += '\n';
+    else out += ' ';
+    i = gt + 1;
+  }
+  return decodeEntities(out).replace(/\r\n?/g, '\n').split('\n').map(l => l.replace(/[ \t\f\v]+/g, ' ').trim()).join('\n')
     .replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -252,7 +289,7 @@ function splitMultipart(buf, boundary) {
       while (j < buf.length && (buf[j] === 0x20 || buf[j] === 0x09)) j++;
       if (buf[j] === 0x0d && buf[j + 1] === 0x0a) j += 2;
       else if (buf[j] === 0x0a) j += 1;
-      else { from = idx + marker.length; continue; }
+      else if (!(closing && j === buf.length)) { from = idx + marker.length; continue; }
       delims.push({ line: idx, end: j, closing });
       from = j;
     } else from = idx + 1;
@@ -284,15 +321,19 @@ function parseEntity(buf) {
 function parseMessage(buf) {
   const root = parseEntity(buf);
   const leaves = [];
-  const walk = e => {
+  let parts = 0, note = null;
+  const walk = (e, depth) => {
+    if (note) return;
+    if (++parts > MAX_MIME_PARTS) { note = 'MIME structure truncated'; return; }
     if (e.type.startsWith('multipart/')) {
-      if (e.params.boundary) for (const part of splitMultipart(e.body, e.params.boundary)) walk(parseEntity(part));
+      if (depth >= MAX_MIME_DEPTH) { note = 'MIME structure truncated'; return; }
+      if (e.params.boundary) for (const part of splitMultipart(e.body, e.params.boundary)) walk(parseEntity(part), depth + 1);
       return;
     }
     leaves.push(e);
   };
-  walk(root);
-  return { headers: root.headers, leaves };
+  walk(root, 0);
+  return { headers: root.headers, leaves, note };
 }
 
 function decodeLeaf(e) {
@@ -302,13 +343,32 @@ function decodeLeaf(e) {
 }
 
 const isAttachment = e => !!e.filename || e.disposition === 'attachment';
+const clipFilename = s => String(s ?? '').slice(0, MAX_FILENAME);
+
+// Bytes needed before the next response can be extracted: avoids concatenating per socket chunk.
+function bytesNeeded(buf) {
+  let pos = 0;
+  for (;;) {
+    const idx = buf.indexOf('\r\n', pos);
+    if (idx < 0) return buf.length + 1;
+    const m = /\{(\d+)\}$/.exec(buf.toString('utf8', pos, idx));
+    if (!m) return buf.length;
+    const start = idx + 2, n = +m[1];
+    if (buf.length < start + n) return start + n;
+    pos = start + n;
+  }
+}
 
 // ---- IMAP client ----
 class Imap {
   constructor(sock) {
-    this.sock = sock; this.buf = Buffer.alloc(0); this.tag = 0; this.err = null; this.wake = null;
+    this.sock = sock; this.buf = Buffer.alloc(0); this.chunks = []; this.chunkLen = 0; this.need = 1;
+    this.tag = 0; this.err = null; this.wake = null;
     const poke = () => { const w = this.wake; this.wake = null; w?.(); };
-    sock.on('data', d => { this.buf = Buffer.concat([this.buf, d]); poke(); });
+    sock.on('data', d => {
+      this.chunks.push(d); this.chunkLen += d.length;
+      if (this.buf.length + this.chunkLen >= this.need) poke();
+    });
     sock.on('error', e => { this.err ??= e; poke(); });
     sock.on('close', () => { this.err ??= new Error('connection closed'); poke(); });
     sock.setTimeout(SOCKET_TIMEOUT, () => { this.err ??= new Error('socket timeout'); sock.destroy(); poke(); });
@@ -316,8 +376,17 @@ class Imap {
   async read() {
     for (;;) {
       const r = extract(this.buf);
-      if (r) { this.buf = r.rest; return r.resp; }
+      if (r) { this.buf = r.rest; this.need = 1; return r.resp; }
       if (this.err) throw this.err;
+      if (this.chunks.length) {
+        const total = this.buf.length + this.chunkLen;
+        const all = this.chunks.length === 1 ? this.chunks[0] : Buffer.concat(this.chunks, this.chunkLen);
+        this.buf = this.buf.length ? Buffer.concat([this.buf, all], total) : all;
+        this.chunks = []; this.chunkLen = 0;
+        this.need = bytesNeeded(this.buf);
+        continue;
+      }
+      if (this.buf.length >= this.need) this.need = this.buf.length + 1;
       await new Promise(res => { this.wake = res; });
     }
   }
@@ -373,6 +442,7 @@ async function fetchItems(imap, set, items) {
       if (k === 'UID') d.uid = +v;
       else if (k === 'FLAGS') d.flags = v.map(f => String(f).toLowerCase());
       else if (k === 'INTERNALDATE') d.internal = v;
+      else if (k === 'RFC822.SIZE') d.size = +v;
       else if (k === 'BODYSTRUCTURE') d.bs = v;
       else if (k.startsWith('BODY[HEADER')) d.header = asBuf(v).toString('utf8');
       else if (k.startsWith('BODY[')) d.body = asBuf(v);
@@ -395,23 +465,33 @@ function cutToJsonBytes(s, max) {
   return [s.slice(0, lo), true];
 }
 
-function extractPdf(bytes) {
+function extractPdf(bytes, timeoutMs = 20_000, timeoutNote = 'pdf text extraction failed') {
   return new Promise(resolve => {
     const chunks = [];
-    let size = 0, done = false, timer;
+    let size = 0, done = false, truncated = false, timer;
     const finish = r => { if (done) return; done = true; clearTimeout(timer); resolve(r); };
     let child;
-    try { child = spawn('/usr/bin/pdftotext', ['-layout', '-enc', 'UTF-8', '-', '-'], { stdio: ['pipe', 'pipe', 'ignore'] }); }
-    catch { resolve({ note: 'pdf text extraction failed' }); return; }
-    timer = setTimeout(() => { child.kill('SIGKILL'); finish({ note: 'pdf text extraction failed' }); }, 20_000);
+    try {
+      child = spawn('/usr/bin/pdftotext', ['-layout', '-enc', 'UTF-8', '-', '-'], {
+        stdio: ['pipe', 'pipe', 'ignore'], env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' },
+      });
+    } catch { resolve({ note: 'pdf text extraction failed' }); return; }
+    timer = setTimeout(() => { child.kill('SIGKILL'); finish({ note: timeoutNote }); }, timeoutMs);
     child.on('error', () => finish({ note: 'pdf text extraction failed' }));
     child.stdout.on('data', d => {
-      if (size >= MAX_PDF_STDOUT) return;
-      const take = d.subarray(0, MAX_PDF_STDOUT - size);
-      chunks.push(take); size += take.length;
+      if (truncated) return;
+      const room = MAX_PDF_STDOUT - size;
+      if (d.length > room) {
+        if (room > 0) { chunks.push(d.subarray(0, room)); size += room; }
+        truncated = true; child.kill('SIGKILL');
+      } else {
+        chunks.push(d); size += d.length;
+        if (size >= MAX_PDF_STDOUT) { truncated = true; child.kill('SIGKILL'); }
+      }
     });
     child.on('close', code => {
-      if (code !== 0) finish({ note: 'pdf text extraction failed' });
+      if (truncated) finish({ text: decodeCharset(Buffer.concat(chunks), 'utf-8'), truncated: true });
+      else if (code !== 0) finish({ note: 'pdf text extraction failed' });
       else finish({ text: decodeCharset(Buffer.concat(chunks), 'utf-8') });
     });
     child.stdin.on('error', () => {});
@@ -419,24 +499,55 @@ function extractPdf(bytes) {
   });
 }
 
-async function extractLeaf(e, bytes) {
+async function extractLeaf(e, bytes, deadline) {
   if (e.type === 'application/pdf' || /\.pdf$/i.test(e.filename)) {
     if (bytes.length > MAX_PDF_SIZE) return { note: 'too large' };
-    return extractPdf(bytes);
+    const remaining = deadline ? deadline - Date.now() : 20_000;
+    if (remaining <= 0) return { note: 'skipped: time budget' };
+    return extractPdf(bytes, Math.min(20_000, remaining), remaining < 20_000 ? 'skipped: time budget' : 'pdf text extraction failed');
   }
   if (e.type === 'text/plain' || e.type === 'text/csv') return { text: decodeCharset(bytes, e.charset) };
   return {};
 }
 
 async function fetchMessage(imap, uid) {
+  const meta = (await fetchItems(imap, String(uid), 'UID RFC822.SIZE')).get(uid);
+  if (!meta) throw new Error('message not found');
+  if (meta.size > MAX_MESSAGE_SIZE) {
+    const e = new Error('message too large');
+    e.size = meta.size;
+    throw e;
+  }
   const d = (await fetchItems(imap, String(uid), 'UID BODY.PEEK[]')).get(uid);
   if (!d?.body) throw new Error('message not found');
   return d.body;
 }
 
+function trimDocToLimit(doc, pending) {
+  const size = () => Buffer.byteLength(JSON.stringify(doc));
+  while (size() > JSON_LIMIT) {
+    const fields = [];
+    if (doc.text) fields.push({ len: escapeLen(doc.text), get: () => doc.text, set: v => { doc.text = v; doc.textTruncated = true; } });
+    for (const { item } of pending) if (item.text) fields.push({ len: escapeLen(item.text), get: () => item.text, set: v => { item.text = v; item.textTruncated = true; } });
+    if (fields.length) {
+      fields.sort((a, b) => b.len - a.len);
+      const f = fields[0];
+      const [cut] = cutToJsonBytes(f.get(), Math.max(0, f.len - (size() - JSON_LIMIT)));
+      f.set(cut);
+      continue;
+    }
+    let changed = false;
+    for (const k of ['subject', 'from', 'to', 'cc']) {
+      if (doc[k].length > 500) { doc[k] = doc[k].slice(0, 500); changed = true; }
+    }
+    for (const a of doc.attachments) if (a.filename.length > 50) { a.filename = a.filename.slice(0, 50); changed = true; }
+    if (!changed) break;
+  }
+}
+
 async function get(imap, { uid }) {
   const raw = await fetchMessage(imap, uid);
-  const { headers: h, leaves } = parseMessage(raw);
+  const { headers: h, leaves, note } = parseMessage(raw);
   const plain = leaves.find(l => !isAttachment(l) && l.type === 'text/plain');
   const html = leaves.find(l => !isAttachment(l) && l.type === 'text/html');
   let text = '';
@@ -444,17 +555,39 @@ async function get(imap, { uid }) {
   else if (html) text = htmlToText(decodeCharset(decodeLeaf(html), html.charset));
   let textTruncated = false;
   if (text.length > MAX_BODY_TEXT) { text = text.slice(0, MAX_BODY_TEXT); textTruncated = true; }
+  const allAtts = leaves.filter(isAttachment);
   const attachments = [], pending = [];
-  for (const e of leaves.filter(isAttachment)) {
-    const bytes = decodeLeaf(e);
-    const item = { index: attachments.length + 1, filename: e.filename, type: e.type, size: bytes.length };
-    const ex = await extractLeaf(e, bytes);
-    if (ex.note) item.note = ex.note;
-    else if (ex.text !== undefined) pending.push({ item, text: ex.text });
+  const deadline = Date.now() + GET_DEADLINE_MS;
+  let rawTotal = 0, budgetSkipped = false;
+  for (let i = 0; i < allAtts.length && attachments.length < MAX_LISTED_ATTACHMENTS; i++) {
+    const e = allAtts[i];
+    const item = { index: i + 1, filename: clipFilename(e.filename), type: String(e.type).slice(0, 200), size: 0 };
+    if (budgetSkipped || rawTotal + e.body.length > MAX_ATTACH_BYTES_TOTAL) {
+      budgetSkipped = true;
+      item.size = e.body.length;
+      item.note = 'skipped: attachment size budget';
+    } else {
+      rawTotal += e.body.length;
+      const bytes = decodeLeaf(e);
+      item.size = bytes.length;
+      const ex = await extractLeaf(e, bytes, deadline);
+      if (ex.note) item.note = ex.note;
+      else if (ex.text !== undefined) {
+        if (ex.truncated) item.textTruncated = true;
+        pending.push({ item, text: ex.text });
+      }
+    }
     attachments.push(item);
   }
   const t = Date.parse(h.date ?? '');
-  const doc = { uid, date: Number.isNaN(t) ? null : new Date(t).toISOString(), from: h.from ?? '', to: h.to ?? '', cc: h.cc ?? '', subject: h.subject ?? '', text, textTruncated, attachments };
+  const doc = {
+    uid, date: Number.isNaN(t) ? null : new Date(t).toISOString(),
+    from: String(h.from ?? '').slice(0, 2000), to: String(h.to ?? '').slice(0, 2000),
+    cc: String(h.cc ?? '').slice(0, 2000), subject: String(h.subject ?? '').slice(0, 1000),
+    text, textTruncated, attachments,
+  };
+  if (note) doc.note = note;
+  if (allAtts.length > MAX_LISTED_ATTACHMENTS) doc.moreAttachments = allAtts.length - MAX_LISTED_ATTACHMENTS;
   const reserve = 128 + pending.length * 64;
   let docBytes = Buffer.byteLength(JSON.stringify(doc));
   if (docBytes + reserve > JSON_LIMIT) {
@@ -468,21 +601,41 @@ async function get(imap, { uid }) {
     item.text = cut;
     if (wasCut) item.textTruncated = true;
   }
+  trimDocToLimit(doc, pending);
   return doc;
 }
 
 async function attachment(imap, { uid, index, offset }) {
   const raw = await fetchMessage(imap, uid);
-  const { leaves } = parseMessage(raw);
+  const { leaves, note: parseNote } = parseMessage(raw);
   const e = leaves.filter(isAttachment)[index - 1];
   if (!e) throw new Error(`attachment ${index} not found`);
   const bytes = decodeLeaf(e);
   const ex = await extractLeaf(e, bytes);
   const full = ex.text ?? '';
-  const text = full.slice(offset, offset + MAX_ATTACH_TEXT);
-  const nextOffset = offset + text.length < full.length ? offset + text.length : null;
-  const out = { uid, index, filename: e.filename, type: e.type, offset, text, nextOffset };
-  if (ex.note) out.note = ex.note;
+  const note = ex.note ?? (ex.truncated ? 'text truncated at 2 MB' : parseNote);
+  const filename = clipFilename(e.filename);
+  const type = String(e.type).slice(0, 200);
+  const build = (text, nextOffset) => {
+    const out = { uid, index, filename, type, offset, text, nextOffset };
+    if (note) out.note = note;
+    return out;
+  };
+  const safe = n => (n > 0 && offset + n < full.length && /[\uD800-\uDBFF]/.test(full[offset + n - 1]) ? n - 1 : n);
+  const maxChars = Math.max(0, Math.min(MAX_ATTACH_TEXT, full.length - offset));
+  let n = maxChars;
+  let out = build(full.slice(offset, offset + n), offset + n < full.length ? offset + n : null);
+  if (Buffer.byteLength(JSON.stringify(out)) > JSON_LIMIT) {
+    let lo = 0, hi = maxChars;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      const m = safe(mid);
+      const cand = build(full.slice(offset, offset + m), offset + m < full.length ? offset + m : null);
+      if (Buffer.byteLength(JSON.stringify(cand)) <= JSON_LIMIT) lo = mid; else hi = mid - 1;
+    }
+    n = safe(lo);
+    out = build(full.slice(offset, offset + n), offset + n < full.length ? offset + n : null);
+  }
   return out;
 }
 
@@ -544,6 +697,7 @@ export async function run(argv, env, { stdin = '' } = {}) {
     const r = cmd === 'list' ? await list(imap, v) : cmd === 'get' ? await get(imap, v) : cmd === 'attachment' ? await attachment(imap, v) : await act(imap, cmd, v.uids);
     return { code: 0, stdout: JSON.stringify(r) };
   } catch (e) {
+    if (e.message === 'message too large') return { code: 1, stdout: JSON.stringify({ error: 'message too large', size: e.size }) };
     const detail = [env.GMAIL_PASSWORD, e2.GMAIL_PASSWORD, env.GMAIL_USER].reduce((s, x) => s.split(x).join('[redacted]'), String(e.message)).slice(0, 300);
     return { code: 1, stdout: JSON.stringify({ error: 'Gmail request failed', detail }) };
   } finally {

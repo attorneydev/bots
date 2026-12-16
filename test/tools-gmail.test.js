@@ -120,9 +120,35 @@ const RAW = {
     '--outer--', '',
   ].join('\r\n'),
   15: ['From: big@x.io', 'Subject: Big', 'Date: Thu, 10 Dec 2026 12:00:00 +0000', 'Content-Type: text/plain; charset=utf-8', '', 'A'.repeat(20010)].join('\r\n'),
+  16: [
+    'From: nest@x.io', 'Subject: Nested', 'Date: Thu, 10 Dec 2026 12:30:00 +0000', 'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="outer2"', '',
+    '--outer2', 'Content-Type: multipart/alternative; boundary="inner2"', '',
+    '--inner2', 'Content-Type: text/html; charset=utf-8', '', '<p>html first</p>',
+    '--inner2', 'Content-Type: text/plain; charset=utf-8', '', 'plain last part survives',
+    '--inner2--', '--outer2--', '',
+  ].join('\r\n'),
 };
+const LONG_FULL = 'İ'.repeat(40000) + '😀'.repeat(2000);
+RAW[18] = [
+  'From: m@x.io', 'Subject: UTF', 'Date: Fri, 11 Dec 2026 09:00:00 +0000', 'MIME-Version: 1.0',
+  'Content-Type: multipart/mixed; boundary="b18"', '',
+  '--b18', 'Content-Type: text/plain; charset=utf-8', '', 'Gövde 😀',
+  '--b18', 'Content-Type: text/plain; charset=utf-8', `Content-Disposition: attachment; filename="${'u'.repeat(240)}.txt"`,
+  'Content-Transfer-Encoding: base64', '', Buffer.from(LONG_FULL, 'utf8').toString('base64'),
+  '--b18--', '',
+].join('\r\n');
+const MANY_PARTS = Array.from({ length: 55 }, (_, i) => `--b19\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Disposition: attachment; filename="a${i + 1}.txt"\r\n\r\npart ${i + 1}`).join('\r\n');
+RAW[19] = ['From: many@x.io', 'Subject: Many', 'Date: Fri, 11 Dec 2026 10:00:00 +0000', 'MIME-Version: 1.0',
+  'Content-Type: multipart/mixed; boundary="b19"', '', MANY_PARTS, '--b19--', ''].join('\r\n');
+let deepInner = 'Content-Type: text/plain; charset=utf-8\r\n\r\nDeep text';
+for (let d = 12; d >= 1; d--) deepInner = `Content-Type: multipart/mixed; boundary="d${d}"\r\n\r\n--d${d}\r\n${deepInner}\r\n--d${d}--`;
+RAW[20] = ['From: deep@x.io', 'Subject: Deep', 'Date: Fri, 11 Dec 2026 11:00:00 +0000', 'MIME-Version: 1.0', deepInner].join('\r\n');
+const OVER_PARTS = Array.from({ length: 305 }, (_, i) => `--b21\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Disposition: attachment; filename="p${i + 1}.txt"\r\n\r\nx`).join('\r\n');
+RAW[21] = ['From: limit@x.io', 'Subject: Limit', 'Date: Fri, 11 Dec 2026 12:00:00 +0000', 'MIME-Version: 1.0',
+  'Content-Type: multipart/mixed; boundary="b21"', '', OVER_PARTS, '--b21--', ''].join('\r\n');
 
-function fakeServer({ all = true } = {}) {
+function fakeServer({ all = true, sizes = {} } = {}) {
   const log = [];
   const socks = new Set();
   const server = net.createServer(sock => {
@@ -150,6 +176,10 @@ function fakeServer({ all = true } = {}) {
           ok(out);
         } else if ((m = /^UID FETCH (\d+) \(UID BODY\.PEEK\[([\d.]+)\]<0\.2000>\)$/.exec(rest))) {
           ok(`* 1 FETCH (UID ${m[1]} BODY[${m[2]}]<0> ${lit(PART[m[1]])})\r\n`);
+        } else if ((m = /^UID FETCH (\d+) \(UID RFC822\.SIZE\)$/.exec(rest))) {
+          const sz = sizes[m[1]] ?? (RAW[m[1]] !== undefined ? Buffer.byteLength(RAW[m[1]]) : null);
+          if (sz === null) ok();
+          else ok(`* 1 FETCH (UID ${m[1]} RFC822.SIZE ${sz})\r\n`);
         } else if ((m = /^UID FETCH (\d+) \(UID BODY\.PEEK\[\]\)$/.exec(rest))) {
           if (RAW[m[1]] === undefined) ok();
           else ok(`* 1 FETCH (UID ${m[1]} BODY[] ${lit(RAW[m[1]])})\r\n`);
@@ -226,17 +256,18 @@ test('end to end: get and attachment', async () => {
     assert.equal(j.attachments[1].textTruncated, true);
     assert.ok(CSV_TEXT.startsWith(j.attachments[1].text));
     assert.ok(s.log.some(l => /^EXAMINE /.test(l)) && !s.log.some(l => /^SELECT /.test(l)));
+    assert.ok(s.log.includes('UID FETCH 14 (UID RFC822.SIZE)'));
     assert.ok(s.log.includes('UID FETCH 14 (UID BODY.PEEK[])'));
-    assert.ok(!s.log.some(l => /FETCH/.test(l) && !/PEEK/.test(l))); // never marks read
+    assert.ok(!s.log.some(l => /FETCH.*BODY\[/.test(l))); // body is fetched with PEEK only
 
     const a = JSON.parse((await run(['attachment', '--uid', '14', '--index', '2'], env)).stdout);
     assert.deepEqual(Object.keys(a), ['uid', 'index', 'filename', 'type', 'offset', 'text', 'nextOffset']);
     assert.equal(a.filename, 'rapor Çöp.csv');
     assert.equal(a.offset, 0);
-    assert.equal(a.nextOffset, 50000);
-    assert.equal(a.text.length, 50000);
-    const b = JSON.parse((await run(['attachment', '--uid', '14', '--index', '2', '--offset', '50000'], env)).stdout);
-    assert.equal(b.offset, 50000);
+    assert.equal(a.nextOffset, 40000);
+    assert.equal(a.text.length, 40000);
+    const b = JSON.parse((await run(['attachment', '--uid', '14', '--index', '2', '--offset', '40000'], env)).stdout);
+    assert.equal(b.offset, 40000);
     assert.equal(b.nextOffset, null);
     assert.equal(a.text + b.text, CSV_TEXT);
     const p = JSON.parse((await run(['attachment', '--uid', '14', '--index', '1'], env)).stdout);
@@ -248,7 +279,66 @@ test('end to end: get and attachment', async () => {
     assert.equal(big.text.length, 20000);
     assert.equal(big.textTruncated, true);
     assert.deepEqual(big.attachments, []);
+
+    const nested = JSON.parse((await run(['get', '--uid', '16'], env)).stdout);
+    assert.equal(nested.text, 'plain last part survives'); // final nested part survives a closing boundary at EOF
+
+    const utf = await run(['get', '--uid', '18'], env);
+    assert.ok(Buffer.byteLength(utf.stdout) <= 60000);
+    const uj = JSON.parse(utf.stdout);
+    assert.equal(uj.text, 'Gövde 😀');
+    assert.equal(uj.attachments[0].filename.length, 200);
+    assert.equal(uj.attachments[0].textTruncated, true);
+    let off = 0, got = '';
+    for (;;) {
+      const pr = await run(['attachment', '--uid', '18', '--index', '1', '--offset', String(off)], env);
+      assert.ok(Buffer.byteLength(pr.stdout) <= 60000);
+      const pg = JSON.parse(pr.stdout);
+      assert.ok(pg.text.length <= 40000);
+      assert.equal(pg.offset, off);
+      got += pg.text;
+      if (pg.nextOffset === null) break;
+      assert.equal(pg.nextOffset, off + pg.text.length);
+      off = pg.nextOffset;
+    }
+    assert.equal(got, LONG_FULL);
+    assert.ok(off > 0);
+
+    const many = JSON.parse((await run(['get', '--uid', '19'], env)).stdout);
+    assert.equal(many.attachments.length, 50);
+    assert.equal(many.attachments[49].index, 50);
+    assert.equal(many.moreAttachments, 5);
+
+    const deep = JSON.parse((await run(['get', '--uid', '20'], env)).stdout);
+    assert.equal(deep.text, '');
+    assert.match(deep.note, /truncated/);
+    const over = JSON.parse((await run(['get', '--uid', '21'], env)).stdout);
+    assert.match(over.note, /truncated/);
+    assert.equal(over.attachments.length, 50);
+    assert.equal(over.moreAttachments, 249);
   } finally { s.close(); }
+});
+
+test('get refuses messages over 25 MB using RFC822.SIZE before fetching the body', async () => {
+  const size = 25 * 1024 * 1024 + 1;
+  const s = await fakeServer({ sizes: { 17: size } });
+  const env = { GMAIL_USER: 'me@x.io', GMAIL_PASSWORD: 'pa"ss\\w', GMAIL_IMAP_TEST: `127.0.0.1:${s.port}` };
+  try {
+    const r = await run(['get', '--uid', '17'], env);
+    assert.equal(r.code, 1);
+    assert.deepEqual(JSON.parse(r.stdout), { error: 'message too large', size });
+    assert.ok(s.log.includes('UID FETCH 17 (UID RFC822.SIZE)'));
+    assert.ok(!s.log.some(l => /^UID FETCH 17 \(UID BODY/.test(l)));
+  } finally { s.close(); }
+});
+
+test('htmlToText is linear on pathological input', () => {
+  for (const input of ['<'.repeat(300000), '<a '.repeat(100000), '<script>'.repeat(30000)]) {
+    const t0 = Date.now();
+    const out = htmlToText(input);
+    assert.equal(typeof out, 'string');
+    assert.ok(Date.now() - t0 < 1000);
+  }
 });
 
 test('bad input exits 2 before connecting; connection errors exit 1', async () => {
