@@ -5,10 +5,16 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import tls from 'node:tls';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const SOCKET_TIMEOUT = 30_000;
 const ACTIONS = ['trash', 'archive', 'important', 'read'];
+const MAX_BODY_TEXT = 20_000;
+const MAX_ATTACH_TEXT = 50_000;
+const JSON_LIMIT = 60_000;
+const MAX_PDF_SIZE = 10 * 1024 * 1024;
+const MAX_PDF_STDOUT = 2 * 1024 * 1024;
 const q = s => `"${s.replace(/[\\"]/g, '\\$&')}"`;
 
 export function parseArgs(argv) {
@@ -30,13 +36,23 @@ export function parseUids(text) {
 }
 
 export function validate(cmd, opts, stdin = '') {
-  const allowed = cmd === 'list' ? ['max', 'unread-only'] : ACTIONS.includes(cmd) ? [] : null;
-  if (!allowed) throw new Error('usage: gmail.mjs list|trash|archive|important|read ...');
+  const allowed = cmd === 'list' ? ['max', 'unread-only'] : cmd === 'get' ? ['uid'] : cmd === 'attachment' ? ['uid', 'index', 'offset'] : ACTIONS.includes(cmd) ? [] : null;
+  if (!allowed) throw new Error('usage: gmail.mjs list|get|attachment|trash|archive|important|read ...');
   for (const k of Object.keys(opts)) if (!allowed.includes(k)) throw new Error(`unknown option --${k}`);
   if (cmd === 'list') {
     if (!/^[0-9]{1,3}$/.test(opts.max ?? '') || +opts.max < 1 || +opts.max > 100) throw new Error('bad --max (1-100)');
     if (!['yes', 'no'].includes(opts['unread-only'] ?? 'no')) throw new Error('bad --unread-only');
     return { max: +opts.max, unreadOnly: opts['unread-only'] === 'yes' };
+  }
+  if (cmd === 'get') {
+    if (!/^[0-9]{1,10}$/.test(opts.uid ?? '')) throw new Error('bad --uid');
+    return { uid: +opts.uid };
+  }
+  if (cmd === 'attachment') {
+    if (!/^[0-9]{1,10}$/.test(opts.uid ?? '')) throw new Error('bad --uid');
+    if (!/^[0-9]{1,3}$/.test(opts.index ?? '') || +opts.index < 1) throw new Error('bad --index (1-999)');
+    if (!/^[0-9]{1,9}$/.test(opts.offset ?? '0')) throw new Error('bad --offset');
+    return { uid: +opts.uid, index: +opts.index, offset: +(opts.offset ?? 0) };
   }
   return { uids: parseUids(stdin) };
 }
@@ -70,10 +86,24 @@ export function parseHeaders(raw) {
   return h;
 }
 
-export function stripHtml(html) {
-  return html.replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+function decodeEntities(s) {
+  return s.replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(Math.min(parseInt(n, 16), 0x10FFFF)))
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(+n, 0x10FFFF))).replace(/&amp;/gi, '&');
+}
+
+export function stripHtml(html) {
+  return decodeEntities(html.replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' '));
+}
+
+export function htmlToText(html) {
+  const s = String(html)
+    .replace(/<(script|style|head)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<br\b[^>]*>/gi, '\n')
+    .replace(/<\/(p|div|tr|li)\b[^>]*>/gi, '\n')
+    .replace(/<[^>]*>/g, ' ').replace(/\r\n?/g, '\n');
+  return decodeEntities(s).split('\n').map(l => l.replace(/[ \t\f\v]+/g, ' ').trim()).join('\n')
+    .replace(/\n{3,}/g, '\n\n').trim();
 }
 
 export function bodyText(raw, { enc = '7bit', charset = 'utf-8', html = false } = {}) {
@@ -157,6 +187,122 @@ export function pickPart(bs) {
   return leaves.find(l => l.plain) ?? leaves.find(l => l.html) ?? null;
 }
 
+// ---- MIME parsing ----
+function splitParams(s) {
+  const out = [];
+  let cur = '', quoted = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quoted && c === '\\' && i + 1 < s.length) cur += c + s[++i];
+    else if (c === '"') { quoted = !quoted; cur += c; }
+    else if (c === ';' && !quoted) { out.push(cur); cur = ''; }
+    else cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+
+function parseHeaderParams(raw) {
+  const segs = splitParams(String(raw ?? ''));
+  const params = {};
+  for (const seg of segs.slice(1)) {
+    const eq = seg.indexOf('=');
+    if (eq < 0) continue;
+    const k = seg.slice(0, eq).trim().toLowerCase();
+    let v = seg.slice(eq + 1).trim();
+    if (v.length >= 2 && v[0] === '"' && v[v.length - 1] === '"') v = v.slice(1, -1).replace(/\\(.)/g, '$1');
+    params[k] = v;
+  }
+  return { value: (segs[0] ?? '').trim().toLowerCase(), params };
+}
+
+// RFC 2231: charset'lang'percent-encoded
+function rfc2231(v) {
+  const m = /^([^']*)'[^']*'(.*)$/.exec(v);
+  const cs = m ? m[1] : 'utf-8', s = m ? m[2] : v;
+  const out = [];
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '%' && /^[0-9A-Fa-f]{2}$/.test(s.slice(i + 1, i + 3))) { out.push(parseInt(s.slice(i + 1, i + 3), 16)); i += 2; }
+    else for (const b of Buffer.from(s[i], 'utf8')) out.push(b);
+  }
+  return decodeCharset(Buffer.from(out), cs || 'utf-8');
+}
+
+const param = (params, name) => params[name + '*'] !== undefined ? rfc2231(params[name + '*']) : (params[name] ?? '');
+
+function splitEntity(buf) {
+  const a = buf.indexOf('\r\n\r\n'), b = buf.indexOf('\n\n');
+  let sep = -1, len = 0;
+  if (a >= 0 && (b < 0 || a < b)) { sep = a; len = 4; }
+  else if (b >= 0) { sep = b; len = 2; }
+  return sep < 0 ? { header: Buffer.alloc(0), body: buf } : { header: buf.subarray(0, sep), body: buf.subarray(sep + len) };
+}
+
+function splitMultipart(buf, boundary) {
+  const marker = Buffer.from(`--${boundary}`, 'latin1');
+  const delims = [];
+  let from = 0;
+  while (from <= buf.length) {
+    const idx = buf.indexOf(marker, from);
+    if (idx < 0) break;
+    if (idx === 0 || buf[idx - 1] === 0x0a) {
+      let j = idx + marker.length;
+      const closing = buf[j] === 0x2d && buf[j + 1] === 0x2d;
+      if (closing) j += 2;
+      while (j < buf.length && (buf[j] === 0x20 || buf[j] === 0x09)) j++;
+      if (buf[j] === 0x0d && buf[j + 1] === 0x0a) j += 2;
+      else if (buf[j] === 0x0a) j += 1;
+      else { from = idx + marker.length; continue; }
+      delims.push({ line: idx, end: j, closing });
+      from = j;
+    } else from = idx + 1;
+  }
+  const parts = [];
+  for (let k = 0; k < delims.length - 1; k++) {
+    if (delims[k].closing) break;
+    let end = delims[k + 1].line;
+    const start = delims[k].end;
+    if (end > start && buf[end - 1] === 0x0a) { end--; if (end > start && buf[end - 1] === 0x0d) end--; }
+    parts.push(buf.subarray(start, Math.max(start, end)));
+  }
+  return parts;
+}
+
+function parseEntity(buf) {
+  const { header, body } = splitEntity(buf);
+  const h = parseHeaders(header.toString('utf8'));
+  const ct = parseHeaderParams(h['content-type'] || 'text/plain');
+  const type = ct.value.includes('/') ? ct.value : 'text/plain';
+  const cd = h['content-disposition'] ? parseHeaderParams(h['content-disposition']) : { value: '', params: {} };
+  const filename = param(cd.params, 'filename') || param(ct.params, 'name');
+  return {
+    headers: h, type, params: ct.params, body, disposition: cd.value, filename: filename || '',
+    enc: String(h['content-transfer-encoding'] || '7bit').trim().toLowerCase(), charset: ct.params.charset || 'utf-8',
+  };
+}
+
+function parseMessage(buf) {
+  const root = parseEntity(buf);
+  const leaves = [];
+  const walk = e => {
+    if (e.type.startsWith('multipart/')) {
+      if (e.params.boundary) for (const part of splitMultipart(e.body, e.params.boundary)) walk(parseEntity(part));
+      return;
+    }
+    leaves.push(e);
+  };
+  walk(root);
+  return { headers: root.headers, leaves };
+}
+
+function decodeLeaf(e) {
+  if (e.enc === 'base64') return Buffer.from(e.body.toString('latin1').replace(/[^A-Za-z0-9+/=]/g, ''), 'base64');
+  if (e.enc === 'quoted-printable') return bytesFromQp(e.body.toString('latin1'), false);
+  return e.body;
+}
+
+const isAttachment = e => !!e.filename || e.disposition === 'attachment';
+
 // ---- IMAP client ----
 class Imap {
   constructor(sock) {
@@ -236,6 +382,110 @@ async function fetchItems(imap, set, items) {
   return out;
 }
 
+const escapeLen = s => Buffer.byteLength(JSON.stringify(s)) - 2;
+
+function cutToJsonBytes(s, max) {
+  if (escapeLen(s) <= max) return [s, false];
+  let lo = 0, hi = Math.min(s.length, max);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (escapeLen(s.slice(0, mid)) <= max) lo = mid; else hi = mid - 1;
+  }
+  if (lo > 0 && lo < s.length && /[\uD800-\uDBFF]/.test(s[lo - 1])) lo--;
+  return [s.slice(0, lo), true];
+}
+
+function extractPdf(bytes) {
+  return new Promise(resolve => {
+    const chunks = [];
+    let size = 0, done = false, timer;
+    const finish = r => { if (done) return; done = true; clearTimeout(timer); resolve(r); };
+    let child;
+    try { child = spawn('/usr/bin/pdftotext', ['-layout', '-enc', 'UTF-8', '-', '-'], { stdio: ['pipe', 'pipe', 'ignore'] }); }
+    catch { resolve({ note: 'pdf text extraction failed' }); return; }
+    timer = setTimeout(() => { child.kill('SIGKILL'); finish({ note: 'pdf text extraction failed' }); }, 20_000);
+    child.on('error', () => finish({ note: 'pdf text extraction failed' }));
+    child.stdout.on('data', d => {
+      if (size >= MAX_PDF_STDOUT) return;
+      const take = d.subarray(0, MAX_PDF_STDOUT - size);
+      chunks.push(take); size += take.length;
+    });
+    child.on('close', code => {
+      if (code !== 0) finish({ note: 'pdf text extraction failed' });
+      else finish({ text: decodeCharset(Buffer.concat(chunks), 'utf-8') });
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(bytes);
+  });
+}
+
+async function extractLeaf(e, bytes) {
+  if (e.type === 'application/pdf' || /\.pdf$/i.test(e.filename)) {
+    if (bytes.length > MAX_PDF_SIZE) return { note: 'too large' };
+    return extractPdf(bytes);
+  }
+  if (e.type === 'text/plain' || e.type === 'text/csv') return { text: decodeCharset(bytes, e.charset) };
+  return {};
+}
+
+async function fetchMessage(imap, uid) {
+  const d = (await fetchItems(imap, String(uid), 'UID BODY.PEEK[]')).get(uid);
+  if (!d?.body) throw new Error('message not found');
+  return d.body;
+}
+
+async function get(imap, { uid }) {
+  const raw = await fetchMessage(imap, uid);
+  const { headers: h, leaves } = parseMessage(raw);
+  const plain = leaves.find(l => !isAttachment(l) && l.type === 'text/plain');
+  const html = leaves.find(l => !isAttachment(l) && l.type === 'text/html');
+  let text = '';
+  if (plain) text = decodeCharset(decodeLeaf(plain), plain.charset).replace(/\r\n?/g, '\n').trim();
+  else if (html) text = htmlToText(decodeCharset(decodeLeaf(html), html.charset));
+  let textTruncated = false;
+  if (text.length > MAX_BODY_TEXT) { text = text.slice(0, MAX_BODY_TEXT); textTruncated = true; }
+  const attachments = [], pending = [];
+  for (const e of leaves.filter(isAttachment)) {
+    const bytes = decodeLeaf(e);
+    const item = { index: attachments.length + 1, filename: e.filename, type: e.type, size: bytes.length };
+    const ex = await extractLeaf(e, bytes);
+    if (ex.note) item.note = ex.note;
+    else if (ex.text !== undefined) pending.push({ item, text: ex.text });
+    attachments.push(item);
+  }
+  const t = Date.parse(h.date ?? '');
+  const doc = { uid, date: Number.isNaN(t) ? null : new Date(t).toISOString(), from: h.from ?? '', to: h.to ?? '', cc: h.cc ?? '', subject: h.subject ?? '', text, textTruncated, attachments };
+  const reserve = 128 + pending.length * 64;
+  let docBytes = Buffer.byteLength(JSON.stringify(doc));
+  if (docBytes + reserve > JSON_LIMIT) {
+    const [cut] = cutToJsonBytes(doc.text, Math.max(0, escapeLen(doc.text) - (docBytes + reserve - JSON_LIMIT)));
+    doc.text = cut; doc.textTruncated = true;
+    docBytes = Buffer.byteLength(JSON.stringify(doc));
+  }
+  const share = pending.length ? Math.max(0, Math.floor((JSON_LIMIT - docBytes - reserve) / pending.length)) : 0;
+  for (const { item, text: full } of pending) {
+    const [cut, wasCut] = cutToJsonBytes(full, share);
+    item.text = cut;
+    if (wasCut) item.textTruncated = true;
+  }
+  return doc;
+}
+
+async function attachment(imap, { uid, index, offset }) {
+  const raw = await fetchMessage(imap, uid);
+  const { leaves } = parseMessage(raw);
+  const e = leaves.filter(isAttachment)[index - 1];
+  if (!e) throw new Error(`attachment ${index} not found`);
+  const bytes = decodeLeaf(e);
+  const ex = await extractLeaf(e, bytes);
+  const full = ex.text ?? '';
+  const text = full.slice(offset, offset + MAX_ATTACH_TEXT);
+  const nextOffset = offset + text.length < full.length ? offset + text.length : null;
+  const out = { uid, index, filename: e.filename, type: e.type, offset, text, nextOffset };
+  if (ex.note) out.note = ex.note;
+  return out;
+}
+
 async function list(imap, { max, unreadOnly }) {
   const unseen = (await searchUids(imap, 'UNSEEN')).sort((a, b) => b - a);
   const seen = new Set(unseen);
@@ -290,8 +540,8 @@ export async function run(argv, env, { stdin = '' } = {}) {
   const e2 = { ...env, GMAIL_PASSWORD: env.GMAIL_PASSWORD.replace(/\s+/g, '') }; // Google shows app passwords in groups
   let imap;
   try {
-    imap = await open(e2, 'INBOX', cmd === 'list');
-    const r = cmd === 'list' ? await list(imap, v) : await act(imap, cmd, v.uids);
+    imap = await open(e2, 'INBOX', cmd === 'list' || cmd === 'get' || cmd === 'attachment');
+    const r = cmd === 'list' ? await list(imap, v) : cmd === 'get' ? await get(imap, v) : cmd === 'attachment' ? await attachment(imap, v) : await act(imap, cmd, v.uids);
     return { code: 0, stdout: JSON.stringify(r) };
   } catch (e) {
     const detail = [env.GMAIL_PASSWORD, e2.GMAIL_PASSWORD, env.GMAIL_USER].reduce((s, x) => s.split(x).join('[redacted]'), String(e.message)).slice(0, 300);
@@ -303,7 +553,7 @@ export async function run(argv, env, { stdin = '' } = {}) {
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   let stdin = '';
-  if (process.argv[2] !== 'list') { try { stdin = fs.readFileSync(0, 'utf8'); } catch { /* no stdin */ } }
+  if (!['list', 'get', 'attachment'].includes(process.argv[2])) { try { stdin = fs.readFileSync(0, 'utf8'); } catch { /* no stdin */ } }
   const r = await run(process.argv.slice(2), process.env, { stdin });
   if (r.stdout) console.log(r.stdout);
   if (r.stderr) console.error(r.stderr);

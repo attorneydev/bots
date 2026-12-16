@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import net from 'node:net';
-import { parseArgs, parseUids, validate, decodeWords, parseHeaders, bodyText, extract, tokenize, pickPart, run } from '../opt/tools/gmail.mjs';
+import { parseArgs, parseUids, validate, decodeWords, parseHeaders, bodyText, htmlToText, extract, tokenize, pickPart, run } from '../opt/tools/gmail.mjs';
 
 test('parseUids and validate', () => {
   assert.deepEqual(parseUids('1, 2\n3 3,40'), [1, 2, 3, 40]);
@@ -15,6 +16,17 @@ test('parseUids and validate', () => {
   assert.throws(() => validate('trash', { x: '1' }, '1'), /unknown option/);
   assert.throws(() => validate('delete', {}), /usage/);
   assert.throws(() => parseArgs(['list', '--max']));
+  assert.deepEqual(validate('get', { uid: '123' }), { uid: 123 });
+  assert.deepEqual(validate('attachment', { uid: '12', index: '3' }), { uid: 12, index: 3, offset: 0 });
+  assert.deepEqual(validate('attachment', { uid: '12', index: '3', offset: '5' }), { uid: 12, index: 3, offset: 5 });
+  for (const uid of [undefined, '', 'x', '12345678901', '-1']) assert.throws(() => validate('get', { uid }), /uid/);
+  assert.throws(() => validate('get', { uid: '1', index: '1' }), /unknown option/);
+  assert.throws(() => validate('attachment', { uid: '1', index: '0' }), /index/);
+  assert.throws(() => validate('attachment', { uid: '1', index: '1000' }), /index/);
+  assert.throws(() => validate('attachment', { uid: '1' }), /index/);
+  assert.throws(() => validate('attachment', { uid: '1', index: '1', offset: '-1' }), /offset/);
+  assert.throws(() => validate('attachment', { uid: '1', index: '1', offset: '1234567890' }), /offset/);
+  assert.throws(() => validate('attachment', { uid: '1', index: '1', x: 'y' }), /unknown option/);
 });
 
 test('encoded words, headers, quoted-printable, base64, html', () => {
@@ -28,6 +40,7 @@ test('encoded words, headers, quoted-printable, base64, html', () => {
   assert.equal(bodyText('SGVsbG8gw7w=', { enc: 'base64' }), 'Hello ü');
   assert.equal(bodyText('<style>x{}</style><p>Hi&nbsp;<b>you</b> &amp; me</p>', { html: true }), 'Hi you & me');
   assert.equal(bodyText(Buffer.from([0x66, 0xfc, 0x72]), { charset: 'iso-8859-1' }), 'für');
+  assert.equal(htmlToText('<style>x{}</style><p>Hi&nbsp;<b>you</b> &amp; me</p><br>next<div>a &lt; b</div>'), 'Hi you & me\n\nnext a < b');
 });
 
 test('response parser: literals, brackets, quoted escapes, split chunks', () => {
@@ -66,6 +79,49 @@ const BS = {
 const PART = { 11: 'Caf=C3=A9 plain', 12: Buffer.from('<p>Hello <b>html</b></p>').toString('base64'), 13: 'Please call me' };
 const FLAGS = { 11: '\\Seen', 12: '', 13: '\\Flagged' };
 
+function tinyPdf(line) {
+  const content = `BT /F1 12 Tf 20 100 Td (${line}) Tj ET\n`;
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}endstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const offs = [];
+  objs.forEach((o, i) => { offs.push(Buffer.byteLength(out)); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = Buffer.byteLength(out);
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return out;
+}
+
+const PDF_BYTES = tinyPdf('Invoice 42');
+const PDF_B64 = Buffer.from(PDF_BYTES, 'latin1').toString('base64');
+const CSV_TEXT = '"Konu,Tutar"\nÇöp,10 EUR\n' + Array.from({ length: 4000 }, (_, i) => `Satır ${i},${i} EUR`).join('\n') + '\n';
+const CSV_B64 = Buffer.from(CSV_TEXT, 'utf8').toString('base64');
+const PLAIN_QP = 'Merhaba =C3=87=C3=B6p,\r\nCaf=C3=A9 au lait =\r\nve =C4=B0stanbul.';
+const PLAIN_TEXT = 'Merhaba Çöp,\nCafé au lait ve İstanbul.';
+const HTML_B64 = Buffer.from('<html><head><style>p{}</style></head><body><p>HTML &amp; alternative</p><br>second</body></html>').toString('base64');
+const RAW = {
+  14: [
+    'From: =?UTF-8?B?w4fDtnA=?= <a@b.c>', 'To: Me <me@x.io>', 'Cc: Boss <boss@x.io>, Other <o@x.io>',
+    'Subject: =?UTF-8?Q?Fatura_Caf=C3=A9?=', 'Date: Thu, 10 Dec 2026 11:30:00 +0000', 'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="outer"', '',
+    '--outer', 'Content-Type: multipart/alternative; boundary="alt"', '',
+    '--alt', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: quoted-printable', '', PLAIN_QP,
+    '--alt', 'Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: base64', '', HTML_B64,
+    '--alt--',
+    '--outer', 'Content-Type: application/pdf; name="invoice-42.pdf"', 'Content-Disposition: attachment; filename="invoice-42.pdf"',
+    'Content-Transfer-Encoding: base64', '', PDF_B64,
+    '--outer', 'Content-Type: text/csv; charset=utf-8; name="ignored.csv"',
+    "Content-Disposition: attachment; filename*=UTF-8''rapor%20%C3%87%C3%B6p.csv", 'Content-Transfer-Encoding: base64', '', CSV_B64,
+    '--outer', 'Content-Type: image/png', 'Content-Disposition: inline', 'Content-Transfer-Encoding: base64', '', 'aGk=',
+    '--outer--', '',
+  ].join('\r\n'),
+  15: ['From: big@x.io', 'Subject: Big', 'Date: Thu, 10 Dec 2026 12:00:00 +0000', 'Content-Type: text/plain; charset=utf-8', '', 'A'.repeat(20010)].join('\r\n'),
+};
+
 function fakeServer({ all = true } = {}) {
   const log = [];
   const socks = new Set();
@@ -94,6 +150,9 @@ function fakeServer({ all = true } = {}) {
           ok(out);
         } else if ((m = /^UID FETCH (\d+) \(UID BODY\.PEEK\[([\d.]+)\]<0\.2000>\)$/.exec(rest))) {
           ok(`* 1 FETCH (UID ${m[1]} BODY[${m[2]}]<0> ${lit(PART[m[1]])})\r\n`);
+        } else if ((m = /^UID FETCH (\d+) \(UID BODY\.PEEK\[\]\)$/.exec(rest))) {
+          if (RAW[m[1]] === undefined) ok();
+          else ok(`* 1 FETCH (UID ${m[1]} BODY[] ${lit(RAW[m[1]])})\r\n`);
         } else if (rest === 'LIST "" "*"') ok('* LIST (\\HasNoChildren) "/" "INBOX"\r\n* LIST (\\HasNoChildren \\Trash) "/" "[Gmail]/&ANc-p Kutusu"\r\n' + (all ? '* LIST (\\HasNoChildren \\All) "/" "[Gmail]/T&APw-m Postalar"\r\n' : ''));
         else if (/^UID (MOVE|STORE) /.test(rest)) ok();
         else if (/^LOGOUT/.test(rest)) sock.end();
@@ -141,9 +200,64 @@ test('end to end: list, actions, login failure, nothing sensitive leaked', async
   } finally { s.close(); }
 });
 
+test('end to end: get and attachment', async () => {
+  const s = await fakeServer();
+  const env = { GMAIL_USER: 'me@x.io', GMAIL_PASSWORD: 'pa"ss\\w', GMAIL_IMAP_TEST: `127.0.0.1:${s.port}` };
+  const hasPdf = fs.existsSync('/usr/bin/pdftotext');
+  try {
+    const r = await run(['get', '--uid', '14'], env);
+    assert.equal(r.code, 0);
+    assert.ok(Buffer.byteLength(r.stdout) < 60000);
+    const j = JSON.parse(r.stdout);
+    assert.equal(j.uid, 14);
+    assert.equal(j.date, '2026-12-10T11:30:00.000Z');
+    assert.equal(j.from, 'Çöp <a@b.c>');
+    assert.equal(j.to, 'Me <me@x.io>');
+    assert.equal(j.cc, 'Boss <boss@x.io>, Other <o@x.io>');
+    assert.equal(j.subject, 'Fatura Café');
+    assert.equal(j.text, PLAIN_TEXT);
+    assert.equal(j.textTruncated, false);
+    assert.deepEqual(j.attachments.map(a => [a.index, a.filename, a.type, a.size]), [
+      [1, 'invoice-42.pdf', 'application/pdf', Buffer.from(PDF_BYTES, 'latin1').length],
+      [2, 'rapor Çöp.csv', 'text/csv', Buffer.byteLength(CSV_TEXT)],
+    ]);
+    if (hasPdf) assert.match(j.attachments[0].text, /Invoice 42/);
+    assert.equal(j.attachments[0].textTruncated, undefined);
+    assert.equal(j.attachments[1].textTruncated, true);
+    assert.ok(CSV_TEXT.startsWith(j.attachments[1].text));
+    assert.ok(s.log.some(l => /^EXAMINE /.test(l)) && !s.log.some(l => /^SELECT /.test(l)));
+    assert.ok(s.log.includes('UID FETCH 14 (UID BODY.PEEK[])'));
+    assert.ok(!s.log.some(l => /FETCH/.test(l) && !/PEEK/.test(l))); // never marks read
+
+    const a = JSON.parse((await run(['attachment', '--uid', '14', '--index', '2'], env)).stdout);
+    assert.deepEqual(Object.keys(a), ['uid', 'index', 'filename', 'type', 'offset', 'text', 'nextOffset']);
+    assert.equal(a.filename, 'rapor Çöp.csv');
+    assert.equal(a.offset, 0);
+    assert.equal(a.nextOffset, 50000);
+    assert.equal(a.text.length, 50000);
+    const b = JSON.parse((await run(['attachment', '--uid', '14', '--index', '2', '--offset', '50000'], env)).stdout);
+    assert.equal(b.offset, 50000);
+    assert.equal(b.nextOffset, null);
+    assert.equal(a.text + b.text, CSV_TEXT);
+    const p = JSON.parse((await run(['attachment', '--uid', '14', '--index', '1'], env)).stdout);
+    assert.equal(p.filename, 'invoice-42.pdf');
+    assert.equal(p.nextOffset, null);
+    if (hasPdf) assert.match(p.text, /Invoice 42/);
+
+    const big = JSON.parse((await run(['get', '--uid', '15'], env)).stdout);
+    assert.equal(big.text.length, 20000);
+    assert.equal(big.textTruncated, true);
+    assert.deepEqual(big.attachments, []);
+  } finally { s.close(); }
+});
+
 test('bad input exits 2 before connecting; connection errors exit 1', async () => {
   const env = { GMAIL_USER: 'u', GMAIL_PASSWORD: 'p', GMAIL_IMAP_TEST: '127.0.0.1:1' };
-  for (const [argv, stdin] of [[['trash'], 'abc'], [['trash'], ''], [['list'], ''], [['list', '--max', '101'], ''], [['nope'], '']]) assert.equal((await run(argv, env, { stdin })).code, 2);
+  const bads = [[['trash'], 'abc'], [['trash'], ''], [['list'], ''], [['list', '--max', '101'], ''], [['nope'], ''],
+    [['get'], ''], [['get', '--uid', 'x'], ''], [['get', '--uid', '1', '--max', '2'], ''],
+    [['attachment', '--uid', '1'], ''], [['attachment', '--uid', '1', '--index', '0'], ''],
+    [['attachment', '--uid', '1', '--index', '1', '--offset', 'x'], '']];
+  for (const [argv, stdin] of bads) assert.equal((await run(argv, env, { stdin })).code, 2);
   assert.equal((await run(['read'], { GMAIL_USER: 'u' }, { stdin: '1' })).code, 2);
   assert.equal((await run(['read'], { ...env, GMAIL_USER: 'a\r\nb' }, { stdin: '1' })).code, 2);
   const r = await run(['read'], env, { stdin: '1' }); // nothing listens on port 1

@@ -56,7 +56,7 @@ are in [docs/prompts.md](docs/prompts.md).
   transient units. `install.sh --grant-sudo` can write the sudoers entry for you
 - Node >= 22 in `/usr/bin` or `/usr/local/bin` (`install.sh --install-node` installs it on Debian/Ubuntu), `git`, `curl`
 - Optional: Tailscale (remote access; without it the app stays on `127.0.0.1`), `rsync` (project mirrors), `jq` (metrics),
-  `gpg` (offsite backups)
+  `gpg` (offsite backups), `poppler-utils` (`pdftotext` for Gmail PDF attachments)
 - The Claude Code CLI; the installer fetches it with Anthropic's installer unless `--no-claude-install`
 
 ## Concepts
