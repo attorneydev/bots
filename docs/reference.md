@@ -209,6 +209,20 @@ on the whole machine, as the bot's own user in its own sandbox with `Nice=15`, `
 output goes to `night/<id>.log` in the bot's data dir, and a notification arrives when the job ends. After a server
 restart a job whose unit is gone is marked finished with no exit code and notified. A paused bot's pending jobs (and all jobs while everything is paused) are skipped and stay pending until it is resumed. Night jobs cannot be cancelled yet.
 
+### Dictation
+
+The chat's mic records 16 kHz mono PCM in the browser (an AudioWorklet in `public/pcm-worklet.js`; ScriptProcessor
+fallback when AudioWorklet is missing) and sends pieces cut at pauses. The first piece cuts at a 300 ms pause after 1.5 s;
+later pieces at a 250 ms pause after 4 s (6 s while a request is busy), always before 12 s; silent pieces are skipped.
+Server settings in `/etc/default/bots` (read by `lib/config.js`):
+
+| Name | Default | Purpose |
+|---|---|---|
+| `BOTS_WHISPER_BIN` | unset | whisper.cpp `whisper-cli`; with the model, turns on dictation |
+| `BOTS_WHISPER_MODEL` | unset | whisper.cpp model file, e.g. `ggml-large-v3-turbo-q5_0.bin` |
+| `BOTS_WHISPER_VAD` | unset | optional Silero VAD model (`ggml-silero-v5.1.2.bin`) passed to whisper-cli as `--vad -vm <path> -vsd 300 -vp 200`; unset or missing = off |
+| `BOTS_DICTATION_LANG` | `en` | spoken language (`tr`, `de`, ...); `auto` works but is ~5x slower on a CPU |
+
 ### Usage limit
 
 When Claude reports a usage or rate limit, the run is marked `limited` and all bots, priority ones too, stop starting new

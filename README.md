@@ -124,6 +124,7 @@ Set in `/etc/default/bots` (mode 0600, no secrets in it); `install.sh` writes it
 | `BOTS_METRICS_OUT` | `/var/lib/bots-metrics/bots.prom` | metrics file written by `deploy/bots-metrics.sh` |
 | `BOTS_WHISPER_BIN` | unset | whisper.cpp `whisper-cli`; with the model, turns on dictation (mic button in the chat) |
 | `BOTS_WHISPER_MODEL` | unset | whisper.cpp model file, e.g. `ggml-large-v3-turbo-q5_0.bin` |
+| `BOTS_WHISPER_VAD` | unset | optional Silero VAD model (`ggml-silero-v5.1.2.bin`); skips silence in whisper |
 | `BOTS_DICTATION_LANG` | `en` | spoken language (`tr`, `de`, ...); `auto` works but is ~5x slower on a CPU |
 
 `install.sh` flags: `--operator --dir --tz --port --ts-user --tailnet-host --tailscale-serve --slice --with-backup
@@ -140,9 +141,10 @@ with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) while you keep talki
 git clone --depth 1 https://github.com/ggml-org/whisper.cpp /srv/apps/whisper/src && cd /srv/apps/whisper/src
 cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 4 --target whisper-cli
 bash models/download-ggml-model.sh large-v3-turbo-q5_0 /srv/apps/whisper/models   # ~550 MB; small-q5_1 is 3x faster, less accurate
+curl -L -o /srv/apps/whisper/models/ggml-silero-v5.1.2.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin  # optional Silero VAD
 ```
 
-Then set `BOTS_WHISPER_BIN`, `BOTS_WHISPER_MODEL` and `BOTS_DICTATION_LANG` in `/etc/default/bots` and restart. On a 4-core
+Then set `BOTS_WHISPER_BIN`, `BOTS_WHISPER_MODEL` (and optionally `BOTS_WHISPER_VAD` to the Silero model path) and `BOTS_DICTATION_LANG` in `/etc/default/bots` and restart. On a 4-core
 laptop CPU the turbo model transcribes about as fast as you speak, so text appears while you talk.
 
 ## Operations
