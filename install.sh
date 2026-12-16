@@ -95,7 +95,7 @@ if command -v systemctl >/dev/null; then
 fi
 [ "$(stat -fc %T /sys/fs/cgroup 2>/dev/null)" = cgroup2fs ] || bad "cgroup v2 is required (boot with systemd.unified_cgroup_hierarchy=1)."
 for c in curl git sudo runuser tar; do command -v "$c" >/dev/null || bad "missing command: $c (apt install curl git sudo util-linux tar)."; done
-for c in rsync jq gpg; do command -v "$c" >/dev/null || warn "optional: $c not found (rsync = project mirrors, jq = metrics, gpg = offsite backups)."; done
+for c in rsync jq gpg pdftotext; do command -v "$c" >/dev/null || warn "optional: $c not found (rsync = project mirrors, jq = metrics, gpg = offsite backups, pdftotext = Gmail PDF text; apt install poppler-utils)."; done
 [ -e /usr/share/zoneinfo/UTC ] || bad "no time zone database: install tzdata."
 
 if [ -z "$OP" ] || [ "$OP" = root ]; then bad "need a non-root operator user: run via sudo from that user, or pass --operator USER."
