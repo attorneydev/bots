@@ -12,6 +12,7 @@ const good = {
   argv: ['/usr/bin/tool', '--period', '{period}'],
   secrets: { API_KEY: 'shared:tok', BOT_KEY: 'bot:key' },
   args: { period: { enum: ['day', 'week'] } },
+  env: { GMAIL_USER: 'me@example.com' },
   description: 'Daily report',
   timeoutSec: 45,
   stdin: true,
@@ -82,6 +83,7 @@ test('command request: validation, storage, payload, catalog and command list', 
   assert.equal(p.description, 'Daily report');
   assert.deepEqual(p.argv, good.argv);
   assert.deepEqual(p.args, good.args);
+  assert.deepEqual(p.env, good.env);
   assert.equal(p.stdin, true);
   assert.equal(p.timeoutSec, 45);
   assert.deepEqual(p.secrets, [{ env: 'API_KEY', ref: 'shared:tok' }, { env: 'BOT_KEY', ref: 'bot:key' }]);
@@ -155,12 +157,58 @@ test('approve with right rev; 404 without pending; stale rev refreshes the store
   const changed = { ...good, description: 'Changed report' };
   fs.writeFileSync(path.join(u.cfg.home, '_commands.json'), JSON.stringify({ report: changed }));
   d = u.getBot();
-  assert.equal(d.commandRequests[0].rev, rev(good)); // payload still shows the stored rev
+  assert.equal(d.commandRequests[0].rev, rev(changed)); // payload revision matches the manifest it displays
   assert.equal(d.commandRequests[0].description, 'Changed report');
   assert.deepEqual(u.route('POST', ['command-requests', 'report'], { rev: rev(good) }).out, [409, { error: 'stale' }]);
   assert.equal(u.getBot().commandRequests[0].rev, rev(changed));
   assert.deepEqual(u.route('POST', ['command-requests', 'report'], { rev: rev(changed) }).out, [200, { ok: true }]);
   assert.deepEqual(u.state('mybot').granted, { report: rev(changed) });
+});
+
+test('approve uses the displayed manifest revision; A→B→A cannot approve A with B rev', () => {
+  const t = setup();
+  const A = good, B = { ...good, description: 'Manifest B' };
+  t.request('report', { why: 'x' });
+  fs.writeFileSync(path.join(t.cfg.home, '_commands.json'), JSON.stringify({ report: B }));
+  let p = t.getBot().commandRequests[0];
+  assert.equal(p.rev, rev(B));
+  assert.equal(p.description, 'Manifest B');
+  fs.writeFileSync(path.join(t.cfg.home, '_commands.json'), JSON.stringify({ report: A }));
+  assert.deepEqual(t.route('POST', ['command-requests', 'report'], { rev: rev(B) }).out, [409, { error: 'stale' }]);
+  assert.equal(fs.existsSync(path.join(t.cfg.serverDir, 'botcommands/mybot.json')), false);
+  p = t.getBot().commandRequests[0];
+  assert.equal(p.rev, rev(A));
+  assert.equal(p.description, 'Daily report');
+  assert.deepEqual(t.route('POST', ['command-requests', 'report'], { rev: rev(A) }).out, [200, { ok: true }]);
+  assert.deepEqual(t.state('mybot').granted, { report: rev(A) });
+});
+
+test('requests for removed or invalid commands are pruned before the limit and in the payload', () => {
+  const ops = {
+    report: good, 'valid-a': { argv: ['/usr/bin/tool'] }, 'valid-b': { argv: ['/usr/bin/tool'] },
+    'valid-c': { argv: ['/usr/bin/tool'] }, broken: { argv: ['relative'] },
+  };
+  const t = setup({ ops });
+  const reqFile = path.join(t.cfg.serverDir, 'command-requests.json');
+  const ent = { why: 'x', rev: 'old', at: '2026-01-01T00:00:00.000Z' };
+  fs.writeFileSync(reqFile, JSON.stringify({ mybot: { gone: ent, broken: ent, 'valid-a': ent, 'valid-b': ent, 'valid-c': ent } }));
+  assert.equal(t.request('report', { why: 'new' }).requested, true); // two invalid entries do not count
+  const stored = JSON.parse(fs.readFileSync(reqFile, 'utf8'));
+  assert.deepEqual(Object.keys(stored.mybot).sort(), ['report', 'valid-a', 'valid-b', 'valid-c']);
+
+  fs.writeFileSync(reqFile, JSON.stringify({ mybot: { gone: ent, broken: ent, 'valid-a': ent } }));
+  const d = t.getBot();
+  assert.deepEqual(d.commandRequests.map(x => x.id), ['valid-a']);
+  assert.equal(d.commandRequests[0].rev, rev(ops['valid-a']));
+  const after = JSON.parse(fs.readFileSync(reqFile, 'utf8'));
+  assert.deepEqual(Object.keys(after.mybot), ['valid-a']);
+});
+
+test('command card shows env, JSON-quoted argv and the grant lifetime hint', async () => {
+  const app = await fs.promises.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.ok(app.includes('Grant stays until you revoke it or the command changes'));
+  assert.ok(app.includes('Object.entries(r.env ?? {})'));
+  assert.ok(app.includes('(r.argv ?? []).map(a => JSON.stringify(a))'));
 });
 
 test('reject deletes pending; revoke deletes the grant', () => {
@@ -203,6 +251,42 @@ test('secret-run allows an operator command only with a matching grant; manifest
   assert.equal((await t.c['secret-run']('mybot', ['report'], { period: 'day' })).ok, true);
   t.route('DELETE', ['grants', 'report']);
   assert.equal((await t.c['secret-run']('mybot', ['report'], { period: 'day' })).error, 'command not allowed');
+});
+
+test('secret-run authorizes against its own commands snapshot, not a later re-read', async () => {
+  const t = setup();
+  t.request('report', { why: 'x' });
+  t.route('POST', ['command-requests', 'report'], { rev: rev(good) });
+  const cmds = path.join(t.cfg.home, '_commands.json');
+  const orig = fs.readFileSync;
+  let reads = 0;
+  fs.readFileSync = function (p, ...a) {
+    if (String(p) === cmds) {
+      reads++;
+      return reads === 1 ? JSON.stringify({ report: good }) : JSON.stringify({ report: { ...good, timeoutSec: 46 } });
+    }
+    return orig.call(this, p, ...a);
+  };
+  try {
+    const r = await t.c['secret-run']('mybot', ['report'], { period: 'day' });
+    assert.equal(r.ok, true);
+    assert.equal(reads, 1);
+  } finally { fs.readFileSync = orig; }
+});
+
+test('invalid command ids are refused; pending lookup is own-property only', () => {
+  const t = setup();
+  assert.equal(t.request('Bad_ID').error, 'unknown command');
+  assert.equal(t.request('__proto__').error, 'unknown command');
+  fs.writeFileSync(path.join(t.cfg.serverDir, 'command-requests.json'), JSON.stringify({ mybot: {} }));
+  assert.deepEqual(t.route('POST', ['command-requests', 'constructor'], { rev: rev(good) }).out, [404, { error: 'not found' }]);
+  assert.deepEqual(t.route('POST', ['command-requests', '__proto__'], { rev: rev(good) }).out, [404, { error: 'not found' }]);
+  assert.deepEqual(t.route('DELETE', ['command-requests', '__proto__']).out, [404, { error: 'not found' }]);
+  assert.deepEqual(t.route('DELETE', ['grants', '__proto__']).out, [404, { error: 'not found' }]);
+  assert.deepEqual(t.route('DELETE', ['grants', 'Bad_ID']).out, [404, { error: 'not found' }]);
+  assert.equal(fs.existsSync(path.join(t.cfg.serverDir, 'botcommands/mybot.json')), false);
+  t.request('report', { why: 'x' });
+  assert.deepEqual(t.route('DELETE', ['command-requests', 'report']).out, [200, { ok: true }]);
 });
 
 test('purge removes command requests and botcommands state', () => {

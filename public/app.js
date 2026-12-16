@@ -466,13 +466,16 @@ function commandCard(bot, r) {
   const body = el('div', 'body');
   if (r.description) body.append(el('div', 'sub', r.description));
   body.append(el('div', 'sub', "Bot's reason: " + (r.why || '—')));
-  const lines = [`command: ${(r.argv ?? []).join(' ')}`];
+  const lines = [`command: ${(r.argv ?? []).map(a => JSON.stringify(a)).join(' ')}`];
   const secs = (r.secrets ?? []).map(s => `${s.env} = ${s.ref}`);
   lines.push('secrets: ' + (secs.length ? secs.join(', ') : 'none'));
+  const envs = Object.entries(r.env ?? {}).map(([k, v]) => `${k} = ${JSON.stringify(v)}`);
+  if (envs.length) lines.push('env: ' + envs.join(', '));
   const argEntries = Object.entries(r.args ?? {});
   const args = argEntries.map(([k, rule]) => rule && Array.isArray(rule.enum) ? `${k} one of [${rule.enum.join(', ')}]` : rule && rule.pattern !== undefined ? `${k} matches /${rule.pattern}/` : k);
   lines.push('inputs: ' + (args.length ? args.join('; ') : 'none') + (r.stdin ? ' (stdin allowed)' : '') + (r.timeoutSec ? ` · timeout ${r.timeoutSec}s` : ''));
   body.append(el('pre', 'cmdsum', lines.join('\n')));
+  body.append(el('div', 'hint', 'Grant stays until you revoke it or the command changes'));
   const approve = el('button', 'pri', 'Approve'), reject = el('button', 'mini', 'Reject');
   const notice = commandNotices.get(bot + '/' + r.id);
   if (notice) { err.textContent = notice; commandNotices.delete(bot + '/' + r.id); }
