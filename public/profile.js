@@ -82,19 +82,37 @@ function renderRoutines(d) {
     d.schedules.length ? list : el('div', 'empty', 'No routines. The bot runs only when you message it.'), ...renderTools(d));
 }
 
-// ---- Tools (commands the bot defined itself; read-only)
+// ---- Tools (commands the bot defined itself; granted operator commands are listed with a Revoke button)
 function renderTools(d) {
-  const list = d.commands ?? [];
-  if (!list.length) return [];
-  const g = el('div', 'group');
-  for (const c of list) {
-    const row = el('div', 'grow routine'), bits = [];
-    if (c.secrets.length) bits.push('secrets: ' + c.secrets.join(', '));
-    if (c.allowHosts.length) bits.push('LAN: ' + c.allowHosts.join(', '));
-    row.append(el('b', null, c.id), ...(c.description ? [el('div', 'sub', c.description)] : []), ...(bits.length ? [el('div', 'sub', bits.join(' · '))] : []));
-    g.append(row);
+  const list = d.commands ?? [], granted = d.granted ?? [];
+  if (!list.length && !granted.length) return [];
+  const out = [];
+  if (list.length) {
+    const g = el('div', 'group');
+    for (const c of list) {
+      const row = el('div', 'grow routine'), bits = [];
+      if (c.secrets.length) bits.push('secrets: ' + c.secrets.join(', '));
+      if (c.allowHosts.length) bits.push('LAN: ' + c.allowHosts.join(', '));
+      row.append(el('b', null, c.id), ...(c.description ? [el('div', 'sub', c.description)] : []), ...(bits.length ? [el('div', 'sub', bits.join(' · '))] : []));
+      g.append(row);
+    }
+    out.push(el('div', 'cap', 'Tools'), g);
   }
-  return [el('div', 'cap', 'Tools'), g];
+  if (granted.length) {
+    const g = el('div', 'group');
+    for (const id of granted) {
+      const row = el('div', 'grow routine'), copy = el('div', 'body'), acts = el('div', 'racts'), rv = el('button', 'mini danger', 'Revoke');
+      copy.append(el('b', null, id), el('div', 'sub', 'approved operator command'));
+      rv.onclick = async () => {
+        rv.disabled = true;
+        try { await api(`/bots/${enc(name)}/grants/${enc(id)}`, undefined, 'DELETE'); renderRoutines({ ...(await api(`/bots/${enc(name)}`)), editable: d.editable }); }
+        catch (e) { rv.disabled = false; alert(e.message); }
+      };
+      acts.append(rv); row.append(copy, acts); g.append(row);
+    }
+    out.push(el('div', 'cap', 'Granted commands'), g);
+  }
+  return out;
 }
 
 // ---- Settings: display name (the slug stays the id), model, effort

@@ -71,6 +71,9 @@ test('secret-ask, tools, command and tool requests', async () => {
   assert.equal((await run(['command', 'set', 'x-cmd'], 'not json')).req, null);
   assert.deepEqual((await run(['command', 'use', 'lib', '--as', 'mine'])).req, { cmd: 'command', args: ['use', 'lib'], data: { as: 'mine' } });
   assert.deepEqual((await run(['command', 'enable', 'op'])).req.args, ['enable', 'op']);
+  assert.deepEqual((await run(['command', 'request', 'op', '--why', 'to read mail'])).req, { cmd: 'command', args: ['request', 'op'], data: { why: 'to read mail' } });
+  assert.deepEqual((await run(['command', 'request', 'op'])).req, { cmd: 'command', args: ['request', 'op'], data: {} });
+  for (const argv of [['command', 'request'], ['command', 'request', 'op', '--bogus', 'x']]) assert.equal((await run(argv)).req, null, argv.join(' '));
   assert.deepEqual((await run(['tool', 'publish', 'lib', '--description', 'D'])).req, { cmd: 'tool', args: ['publish', 'lib'], data: { description: 'D' } });
   for (const argv of [['secret-ask', 'tok', '--bogus', 'x'], ['command', 'remove'], ['tool', 'publish']]) assert.equal((await run(argv)).req, null);
 });

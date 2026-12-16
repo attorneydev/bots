@@ -68,7 +68,8 @@ are in [docs/prompts.md](docs/prompts.md).
 - **Schedules**: cron-like entries in `bot.json` or made by the bot itself with `bots schedule`; a usage-limit hold pauses all runs.
 - **Secrets vault and `secret-run`**: secrets are stored per scope and never readable by bots. The operator defines commands
   in `_commands.json`; a bot calls `bots secret-run <id>` and the server injects the secrets and redacts the output.
-- **Bots build their own tools**: a bot can request a secret (`bots secret-ask`, a card in the chat), define its own
+- **Bots build their own tools**: a bot can request a secret (`bots secret-ask`, a card in the chat), ask for an
+  operator command it does not have (`bots command request`, a card with Approve/Reject), define its own
   commands, and publish them to a shared tool library. A bot can also ask you a multiple-choice question
   (`bots ask`): the chat shows buttons and your tap is sent as your next message.
 - **Projects**: group bots under a header and give them a sanitized read-only mirror of your source folders

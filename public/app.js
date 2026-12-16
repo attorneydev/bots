@@ -455,6 +455,52 @@ function questionCard(bot, q) {
   return card;
 }
 
+// The bot asked for an operator command it cannot run yet: Approve grants it (until the operator changes the command), Reject drops it.
+const commandNotices = new Map();
+function commandCard(bot, r) {
+  const card = el('div', 'card ask'), head = el('div', 'row'), err = el('div', 'err-text'), acts = el('div', 'row');
+  const id = 'cr-' + r.id;
+  card.setAttribute('role', 'group'); card.setAttribute('aria-labelledby', id);
+  const title = Object.assign(el('div', 'name body', `${bot} wants to use ${r.id}`), { id });
+  head.append(icon('shield', 20), title);
+  const body = el('div', 'body');
+  if (r.description) body.append(el('div', 'sub', r.description));
+  body.append(el('div', 'sub', "Bot's reason: " + (r.why || '—')));
+  const lines = [`command: ${(r.argv ?? []).map(a => JSON.stringify(a)).join(' ')}`];
+  const secs = (r.secrets ?? []).map(s => `${s.env} = ${s.ref}`);
+  lines.push('secrets: ' + (secs.length ? secs.join(', ') : 'none'));
+  const envs = Object.entries(r.env ?? {}).map(([k, v]) => `${k} = ${JSON.stringify(v)}`);
+  if (envs.length) lines.push('env: ' + envs.join(', '));
+  const argEntries = Object.entries(r.args ?? {});
+  const args = argEntries.map(([k, rule]) => rule && Array.isArray(rule.enum) ? `${k} one of [${rule.enum.join(', ')}]` : rule && rule.pattern !== undefined ? `${k} matches /${rule.pattern}/` : k);
+  lines.push('inputs: ' + (args.length ? args.join('; ') : 'none') + (r.stdin ? ' (stdin allowed)' : '') + (r.timeoutSec ? ` · timeout ${r.timeoutSec}s` : ''));
+  body.append(el('pre', 'cmdsum', lines.join('\n')));
+  body.append(el('div', 'hint', 'Grant stays until you revoke it or the command changes'));
+  const approve = el('button', 'pri', 'Approve'), reject = el('button', 'mini', 'Reject');
+  const notice = commandNotices.get(bot + '/' + r.id);
+  if (notice) { err.textContent = notice; commandNotices.delete(bot + '/' + r.id); }
+  const done = async fn => {
+    for (const b of card.querySelectorAll('button')) b.disabled = true;
+    err.textContent = '';
+    try { await fn(); card.remove(); forceEnd = true; try { await loadChat(); } finally { forceEnd = false; } }
+    catch (e) {
+      if (e.message === 'stale') {
+        commandNotices.set(bot + '/' + r.id, 'The command changed, check again');
+        err.textContent = 'The command changed, check again';
+        forceEnd = true; try { await loadChat(); } finally { forceEnd = false; }
+        return;
+      }
+      err.textContent = 'Error: ' + (REASON[e.message] || e.message);
+      for (const b of card.querySelectorAll('button')) b.disabled = false;
+    }
+  };
+  approve.onclick = () => done(() => api(`/bots/${enc(bot)}/command-requests/${enc(r.id)}`, { rev: r.rev }));
+  reject.onclick = () => done(() => api(`/bots/${enc(bot)}/command-requests/${enc(r.id)}`, undefined, 'DELETE'));
+  acts.append(approve, reject);
+  card.append(head, body, acts, err);
+  return card;
+}
+
 function renderChat(d) {
   markSeen(d.bot);
   $('ctitle').textContent = d.bot.displayName || d.bot.name; $('ctitle').dataset.name = d.bot.name; paintAvatar($('cav'), d.bot.displayName || d.bot.name);
@@ -462,7 +508,7 @@ function renderChat(d) {
   $('cstat').className = 'stat ' + (busy ? 'run' : 'mut');
   $('cstat').replaceChildren(...(busy ? [el('i', 'dot pulse'), 'running']
     : [d.bot.status === 'paused' ? 'paused' : 'idle' + (d.bot.nextRun ? ' · next: ' + when(d.bot.nextRun) : '')]));
-  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status]), (d.secretRequests ?? []).map(r => r.name), d.question && [d.question.id, d.question.question], stepView()]);
+  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status]), (d.secretRequests ?? []).map(r => r.name), (d.commandRequests ?? []).map(r => [r.id, r.rev]), d.granted ?? [], d.question && [d.question.id, d.question.question], stepView()]);
   if (sig === lastSig) return;
   lastSig = sig;
   const box = $('msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -503,6 +549,7 @@ function renderChat(d) {
   }
   if (!runs.length) box.append(el('div', 'empty', d.bot.name === 'builder' ? 'Describe the bot you want: what it should do, how often, and for which project.' : 'No messages yet'));
   for (const r of d.secretRequests ?? []) box.append(secretCard(d.bot.name, r));
+  for (const r of d.commandRequests ?? []) box.append(commandCard(d.bot.name, r));
   if (d.question) box.append(questionCard(d.bot.name, d.question));
   if (live) stream(active, live); else closeStream();
   ticker();
