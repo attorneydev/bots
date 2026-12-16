@@ -3,7 +3,7 @@ import { $, el, api, enc, when, hooks, nav, icon, avatar, paintAvatar, menu, she
 import { createDictation } from './dictate.js';
 
 const STATUS = { queued: 'queued', running: 'running…', done: 'done', error: 'error', stopped: 'stopped', interrupted: 'interrupted', gone: 'session gone', limited: 'limit reached' };
-const REASON = { unknown_bot: 'Bot not found', paused: 'Paused', queue_full: 'Queue full', breaker: 'Bot temporarily stopped (hourly run limit reached)', bad_reply: 'Reply target is invalid', not_queued: 'That message has already started' };
+const REASON = { unknown_bot: 'Bot not found', paused: 'Paused', queue_full: 'Queue full', breaker: 'Bot temporarily stopped (hourly run limit reached)', bad_reply: 'Reply target is invalid', not_queued: 'That message has already started', no_maintainer: 'There is no maintainer bot', already_sent: 'Already sent to the maintainer' };
 
 let lastSig = null; // renderChat skips a rebuild when nothing changed (keeps hook-added inputs and focus)
 let drawn = new Set(), forceEnd = false; // run ids already on screen (no re-animation); scroll to end after own send
@@ -461,11 +461,12 @@ function commandCard(bot, r) {
   const card = el('div', 'card ask'), head = el('div', 'row'), err = el('div', 'err-text'), acts = el('div', 'row');
   const id = 'cr-' + r.id;
   card.setAttribute('role', 'group'); card.setAttribute('aria-labelledby', id);
-  const title = Object.assign(el('div', 'name body', `${bot} wants to use ${r.id}`), { id });
+  const title = Object.assign(el('div', 'name body', r.new ? `${bot} needs a new command: ${r.id}` : `${bot} wants to use ${r.id}`), { id });
   head.append(icon('shield', 20), title);
   const body = el('div', 'body');
   if (r.description) body.append(el('div', 'sub', r.description));
   body.append(el('div', 'sub', "Bot's reason: " + (r.why || '—')));
+  if (r.new) return newCommandCard(bot, r, { card, head, body, acts, err });
   const lines = [`command: ${(r.argv ?? []).map(a => JSON.stringify(a)).join(' ')}`];
   const secs = (r.secrets ?? []).map(s => `${s.env} = ${s.ref}`);
   lines.push('secrets: ' + (secs.length ? secs.join(', ') : 'none'));
@@ -501,6 +502,24 @@ function commandCard(bot, r) {
   return card;
 }
 
+// No such operator command yet: the maintainer bot can build it; the card then turns into the normal approval card.
+function newCommandCard(bot, r, { card, head, body, acts, err }) {
+  body.append(el('div', 'hint', r.sent ? 'Bot Maintainer is building it; you approve it here when it is ready' : 'Bot Maintainer builds it; you approve it here afterwards'));
+  const build = el('button', 'pri', 'Have it built'), reject = el('button', 'mini', r.sent ? 'Cancel' : 'Reject');
+  const done = async fn => {
+    for (const b of card.querySelectorAll('button')) b.disabled = true;
+    err.textContent = '';
+    try { await fn(); forceEnd = true; try { await loadChat(); } finally { forceEnd = false; } }
+    catch (e) { err.textContent = 'Error: ' + (REASON[e.message] || e.message); for (const b of card.querySelectorAll('button')) b.disabled = false; }
+  };
+  build.onclick = () => done(() => api(`/bots/${enc(bot)}/command-requests/${enc(r.id)}`, {}));
+  reject.onclick = () => done(() => api(`/bots/${enc(bot)}/command-requests/${enc(r.id)}`, undefined, 'DELETE'));
+  if (!r.sent) acts.append(build);
+  acts.append(reject);
+  card.append(head, body, acts, err);
+  return card;
+}
+
 function renderChat(d) {
   markSeen(d.bot);
   $('ctitle').textContent = d.bot.displayName || d.bot.name; $('ctitle').dataset.name = d.bot.name; paintAvatar($('cav'), d.bot.displayName || d.bot.name);
@@ -508,7 +527,7 @@ function renderChat(d) {
   $('cstat').className = 'stat ' + (busy ? 'run' : 'mut');
   $('cstat').replaceChildren(...(busy ? [el('i', 'dot pulse'), 'running']
     : [d.bot.status === 'paused' ? 'paused' : 'idle' + (d.bot.nextRun ? ' · next: ' + when(d.bot.nextRun) : '')]));
-  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status]), (d.secretRequests ?? []).map(r => r.name), (d.commandRequests ?? []).map(r => [r.id, r.rev]), d.granted ?? [], d.question && [d.question.id, d.question.question], stepView()]);
+  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status]), (d.secretRequests ?? []).map(r => r.name), (d.commandRequests ?? []).map(r => [r.id, r.rev, r.sent]), d.granted ?? [], d.question && [d.question.id, d.question.question], stepView()]);
   if (sig === lastSig) return;
   lastSig = sig;
   const box = $('msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;

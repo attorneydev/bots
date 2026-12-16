@@ -16,10 +16,15 @@ test('parseUids and validate', () => {
   assert.throws(() => validate('trash', { x: '1' }, '1'), /unknown option/);
   assert.throws(() => validate('delete', {}), /usage/);
   assert.throws(() => parseArgs(['list', '--max']));
-  assert.deepEqual(validate('get', { uid: '123' }), { uid: 123 });
-  assert.deepEqual(validate('attachment', { uid: '12', index: '3' }), { uid: 12, index: 3, offset: 0 });
-  assert.deepEqual(validate('attachment', { uid: '12', index: '3', offset: '5' }), { uid: 12, index: 3, offset: 5 });
-  for (const uid of [undefined, '', 'x', '12345678901', '-1']) assert.throws(() => validate('get', { uid }), /uid/);
+  assert.deepEqual(validate('get', { uid: '123' }), { uid: 123, all: false });
+  assert.deepEqual(validate('get', { uid: 'a123' }), { uid: 123, all: true });
+  assert.deepEqual(validate('attachment', { uid: '12', index: '3' }), { uid: 12, all: false, index: 3, offset: 0 });
+  assert.deepEqual(validate('attachment', { uid: 'a12', index: '3', offset: '5' }), { uid: 12, all: true, index: 3, offset: 5 });
+  for (const uid of [undefined, '', 'x', 'a', 'A1', 'aa1', '12345678901', '-1']) assert.throws(() => validate('get', { uid }), /uid/);
+  assert.deepEqual(validate('search', { query: 'from:whoop refund', max: '10' }), { query: 'from:whoop refund', max: 10 });
+  for (const query of [undefined, '', '  ', 'a\r\nA1 LOGOUT', 'x'.repeat(201)]) assert.throws(() => validate('search', { query, max: '5' }), /query/);
+  for (const max of [undefined, '0', '51', 'x']) assert.throws(() => validate('search', { query: 'a', max }), /max/);
+  assert.throws(() => validate('search', { query: 'a', max: '5', uid: '1' }), /unknown option/);
   assert.throws(() => validate('get', { uid: '1', index: '1' }), /unknown option/);
   assert.throws(() => validate('attachment', { uid: '1', index: '0' }), /index/);
   assert.throws(() => validate('attachment', { uid: '1', index: '1000' }), /index/);
@@ -153,7 +158,7 @@ function fakeServer({ all = true, sizes = {} } = {}) {
   const socks = new Set();
   const server = net.createServer(sock => {
     socks.add(sock);
-    let buf = '';
+    let buf = '', lit6 = null;
     const lit = s => `{${Buffer.byteLength(s)}}\r\n${s}`;
     sock.write('* OK fake ready\r\n');
     sock.on('data', d => {
@@ -170,6 +175,9 @@ function fakeServer({ all = true, sizes = {} } = {}) {
         else if (/^(EXAMINE|SELECT) /.test(rest)) ok('* 3 EXISTS\r\n');
         else if (rest === 'UID SEARCH UNSEEN') ok('* SEARCH 12 13\r\n');
         else if (rest === 'UID SEARCH ALL') ok('* SEARCH 11 12 13\r\n');
+        else if (rest === 'UID SEARCH CHARSET UTF-8 X-GM-RAW "from:boss \\"x\\""') ok('* SEARCH 11 13\r\n');
+        else if (rest === 'UID SEARCH CHARSET UTF-8 X-GM-RAW {5+}') { lit6 = tag; }
+        else if (lit6 && rest === '' && line === 'çöp') { log.push(`literal:${line}`); sock.write(`* SEARCH\r\n${lit6} OK done\r\n`); lit6 = null; }
         else if (/^UID FETCH [\d,]+ \(UID FLAGS INTERNALDATE/.test(rest)) {
           let out = '';
           for (const u of rest.split(' ')[2].split(',')) out += `* ${u - 10} FETCH (UID ${u} FLAGS (${FLAGS[u]}) INTERNALDATE "10-Dec-2026 10:00:00 +0000" BODY[HEADER.FIELDS (FROM SUBJECT DATE)] ${lit(HDR[u])} BODYSTRUCTURE ${BS[u]})\r\n`;
@@ -222,6 +230,15 @@ test('end to end: list, actions, login failure, nothing sensitive leaked', async
     assert.ok(s.log.includes('UID STORE 12 +FLAGS.SILENT (\\Seen \\Flagged)'));
     assert.equal(JSON.parse((await run(['read'], env, { stdin: '12' })).stdout).count, 1);
     assert.ok(!s.log.some(l => /EXPUNGE|DELETE/i.test(l)));
+
+    s.log.length = 0;
+    const found = JSON.parse((await run(['search', '--query', 'from:boss "x"', '--max', '1'], env)).stdout);
+    assert.equal(found.matches, 2);
+    assert.deepEqual(found.messages.map(m => [m.uid, m.subject]), [['a13', 'Urgent']]); // newest first, All Mail uid form
+    assert.ok(s.log.includes('EXAMINE "[Gmail]/T&APw-m Postalar"') && !s.log.some(l => /^SELECT /.test(l)));
+    const r8 = await run(['search', '--query', 'çöp', '--max', '5'], env);
+    assert.deepEqual(JSON.parse(r8.stdout).matches, 0);
+    assert.ok(s.log.includes('literal:çöp'));
 
     const bad = await run(['read'], { ...env, GMAIL_PASSWORD: 'wrong' }, { stdin: '1' });
     assert.equal(bad.code, 1);

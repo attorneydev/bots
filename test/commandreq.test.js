@@ -19,7 +19,7 @@ const good = {
 };
 const rev = raw => crypto.createHash('sha256').update(JSON.stringify(raw)).digest('hex');
 
-function setup({ ops = { report: good }, listed = [] } = {}) {
+function setup({ ops = { report: good }, listed = [], maint = true } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cq-')));
   const cfg = {
     home: path.join(root, 'srv/home'), secrets: path.join(root, 'srv/secrets'), data: path.join(root, 'srv/data'),
@@ -30,11 +30,12 @@ function setup({ ops = { report: good }, listed = [] } = {}) {
   fs.writeFileSync(path.join(cfg.secrets, '_shared/tok'), 'sharedvalue-123');
   fs.writeFileSync(path.join(cfg.secrets, 'mybot/key'), 'botvalue-456');
   fs.writeFileSync(path.join(cfg.home, '_commands.json'), JSON.stringify(ops));
-  const notes = [], calls = [];
+  const notes = [], calls = [], subs = [];
   const engine = {
     botDef: n => (n === 'mybot' ? { commands: listed } : null),
     notify: (b, t) => notes.push([b, t]),
-    bot: n => (n === 'mybot' ? { bot: { name: n }, runs: [], schedules: [] } : null),
+    bot: n => (n === 'mybot' || (maint && n === 'maintainer') ? { bot: { name: n }, runs: [], schedules: [] } : null),
+    submit: (n, o) => { subs.push([n, o]); return { ok: true }; },
   };
   const exec = async (c, a, o) => { calls.push([c, a, o]); return { code: 0, stdout: 'ok', stderr: '' }; };
   let t = 0;
@@ -48,13 +49,14 @@ function setup({ ops = { report: good }, listed = [] } = {}) {
     return { handled, out: ctx.out };
   };
   const getBot = () => { const r = route('GET', []); assert.equal(r.handled, true); return r.out[1]; };
-  return { root, cfg, notes, calls, f, c, request, state, route, getBot, setListed: v => listed = v };
+  const setOps = o => fs.writeFileSync(path.join(cfg.home, '_commands.json'), JSON.stringify(o));
+  return { root, cfg, notes, calls, subs, setOps, f, c, request, state, route, getBot, setListed: v => listed = v };
 }
 
 test('command request: validation, storage, payload, catalog and command list', () => {
   const t = setup({ ops: { report: good, broken: { argv: ['relative'] } } });
-  assert.equal(t.request('ghost').error, 'unknown command');
-  assert.equal(t.request('broken').error, 'unknown command');
+  assert.match(t.request('ghost').error, /needs --why/);
+  assert.match(t.request('broken', { why: 'x' }).error, /invalid/);
   assert.equal(t.request('report', { why: 'x'.repeat(301) }).ok, false);
   assert.match(t.request('report', { why: 'x'.repeat(301) }).error, /why must be/);
   assert.match(t.request('report', { why: 'a\x07b' }).error, /why must be/);
@@ -309,4 +311,41 @@ test('purge removes command requests and botcommands state', () => {
 
 test('parseEntry is available for route validation', () => {
   assert.ok(parseEntry(good));
+});
+
+test('new command: request without an operator command, owner hands it to the maintainer, built command becomes a normal card', () => {
+  const t = setup();
+  const r = t.request('gmail-search', { why: 'search all mail, incl. archive' });
+  assert.deepEqual([r.ok, r.new], [true, true]);
+  assert.deepEqual(t.notes.at(-1), ['mybot', 'new command request: gmail-search']);
+  const { at, ...shown } = t.getBot().commandRequests[0];
+  assert.deepEqual(shown, { id: 'gmail-search', why: 'search all mail, incl. archive', new: true, sent: false });
+  assert.equal(t.c.command('mybot', ['list'], {}).requests[0].new, true);
+
+  const ok = t.route('POST', ['command-requests', 'gmail-search'], {});
+  assert.deepEqual(ok.out, [200, { ok: true, sent: true }]);
+  assert.equal(t.subs.length, 1);
+  assert.equal(t.subs[0][0], 'maintainer');
+  assert.equal(t.subs[0][1].trigger, 'chat');
+  assert.match(t.subs[0][1].prompt, /`mybot` asked for a new operator command `gmail-search`.*"search all mail, incl. archive"/);
+  assert.equal(t.getBot().commandRequests[0].sent, true);
+  assert.deepEqual(t.route('POST', ['command-requests', 'gmail-search'], {}).out, [409, { error: 'already_sent' }]);
+  assert.equal(t.subs.length, 1);
+  assert.deepEqual(t.getBot().granted, []); // building it grants nothing
+
+  t.setOps({ report: good, 'gmail-search': good }); // the maintainer added it
+  const card = t.getBot().commandRequests[0];
+  assert.equal(card.new, undefined);
+  assert.equal(card.rev, rev(good));
+  assert.deepEqual(t.route('POST', ['command-requests', 'gmail-search'], { rev: card.rev }).out, [200, { ok: true }]);
+  assert.equal(t.state('mybot').granted['gmail-search'], rev(good));
+});
+
+test('new command: no maintainer bot; reject removes it', () => {
+  const t = setup({ maint: false });
+  t.request('thing', { why: 'w' });
+  assert.deepEqual(t.route('POST', ['command-requests', 'thing'], {}).out, [409, { error: 'no_maintainer' }]);
+  assert.equal(t.subs.length, 0);
+  t.route('DELETE', ['command-requests', 'thing']);
+  assert.deepEqual(t.getBot().commandRequests, []);
 });

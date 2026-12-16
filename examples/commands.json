@@ -421,18 +421,26 @@
     "args": { "max": { "pattern": "[0-9]{1,3}" }, "unread-only": { "enum": ["yes", "no"] } },
     "timeoutSec": 120
   },
+  "gmail-search": {
+    "description": "Gmail: search all mail, archive included (Gmail search syntax, e.g. from:shop refund); uids work with gmail-get",
+    "argv": ["/usr/bin/node", "/opt/bots/current/tools/gmail.mjs", "search", "--query", "{query}", "--max", "{max}"],
+    "secrets": { "GMAIL_PASSWORD": "shared:gmail-password" },
+    "env": { "GMAIL_USER": "<set by operator>" },
+    "args": { "query": { "pattern": ".{1,200}" }, "max": { "pattern": "[0-9]{1,2}" } },
+    "timeoutSec": 60
+  },
   "gmail-get": {
     "argv": ["/usr/bin/node", "/opt/bots/current/tools/gmail.mjs", "get", "--uid", "{uid}"],
     "secrets": { "GMAIL_PASSWORD": "shared:gmail-password" },
     "env": { "GMAIL_USER": "<set by operator>" },
-    "args": { "uid": { "pattern": "^[0-9]{1,10}$" } },
+    "args": { "uid": { "pattern": "^a?[0-9]{1,10}$" } },
     "timeoutSec": 60
   },
   "gmail-attachment": {
     "argv": ["/usr/bin/node", "/opt/bots/current/tools/gmail.mjs", "attachment", "--uid", "{uid}", "--index", "{index}", "--offset", "{offset}"],
     "secrets": { "GMAIL_PASSWORD": "shared:gmail-password" },
     "env": { "GMAIL_USER": "<set by operator>" },
-    "args": { "uid": { "pattern": "^[0-9]{1,10}$" }, "index": { "pattern": "^[0-9]{1,3}$" }, "offset": { "pattern": "^[0-9]{1,9}$" } },
+    "args": { "uid": { "pattern": "^a?[0-9]{1,10}$" }, "index": { "pattern": "^[0-9]{1,3}$" }, "offset": { "pattern": "^[0-9]{1,9}$" } },
     "timeoutSec": 60
   },
   "gmail-trash": {

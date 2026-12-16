@@ -44,23 +44,29 @@ export function parseUids(text) {
 }
 
 export function validate(cmd, opts, stdin = '') {
-  const allowed = cmd === 'list' ? ['max', 'unread-only'] : cmd === 'get' ? ['uid'] : cmd === 'attachment' ? ['uid', 'index', 'offset'] : ACTIONS.includes(cmd) ? [] : null;
-  if (!allowed) throw new Error('usage: gmail.mjs list|get|attachment|trash|archive|important|read ...');
+  const allowed = cmd === 'list' ? ['max', 'unread-only'] : cmd === 'search' ? ['query', 'max'] : cmd === 'get' ? ['uid'] : cmd === 'attachment' ? ['uid', 'index', 'offset'] : ACTIONS.includes(cmd) ? [] : null;
+  if (!allowed) throw new Error('usage: gmail.mjs list|search|get|attachment|trash|archive|important|read ...');
   for (const k of Object.keys(opts)) if (!allowed.includes(k)) throw new Error(`unknown option --${k}`);
   if (cmd === 'list') {
     if (!/^[0-9]{1,3}$/.test(opts.max ?? '') || +opts.max < 1 || +opts.max > 100) throw new Error('bad --max (1-100)');
     if (!['yes', 'no'].includes(opts['unread-only'] ?? 'no')) throw new Error('bad --unread-only');
     return { max: +opts.max, unreadOnly: opts['unread-only'] === 'yes' };
   }
-  if (cmd === 'get') {
-    if (!/^[0-9]{1,10}$/.test(opts.uid ?? '')) throw new Error('bad --uid');
-    return { uid: +opts.uid };
+  if (cmd === 'search') {
+    const query = opts.query ?? '';
+    if (!query.trim() || query.length > 200 || /[\0-\x1f\x7f]/.test(query)) throw new Error('bad --query (1-200 chars, no control characters)');
+    if (!/^[0-9]{1,2}$/.test(opts.max ?? '') || +opts.max < 1 || +opts.max > 50) throw new Error('bad --max (1-50)');
+    return { query, max: +opts.max };
   }
-  if (cmd === 'attachment') {
-    if (!/^[0-9]{1,10}$/.test(opts.uid ?? '')) throw new Error('bad --uid');
+  if (cmd === 'get' || cmd === 'attachment') {
+    // uid "a123" = uid 123 in All Mail (from search); plain digits = Inbox (from list)
+    const m = /^(a?)([0-9]{1,10})$/.exec(opts.uid ?? '');
+    if (!m) throw new Error('bad --uid');
+    const where = { uid: +m[2], all: m[1] === 'a' };
+    if (cmd === 'get') return where;
     if (!/^[0-9]{1,3}$/.test(opts.index ?? '') || +opts.index < 1) throw new Error('bad --index (1-999)');
     if (!/^[0-9]{1,9}$/.test(opts.offset ?? '0')) throw new Error('bad --offset');
-    return { uid: +opts.uid, index: +opts.index, offset: +(opts.offset ?? 0) };
+    return { ...where, index: +opts.index, offset: +(opts.offset ?? 0) };
   }
   return { uids: parseUids(stdin) };
 }
@@ -420,10 +426,18 @@ function connect(env) {
   });
 }
 
+// Mailbox with the given SPECIAL-USE attribute (names are localized).
+async function findUse(imap, use) {
+  const box = (await imap.cmd('LIST "" "*"')).find(t => t[1] === 'LIST' && Array.isArray(t[2]) && t[2].some(a => a.toLowerCase() === `\\${use}`.toLowerCase()));
+  if (!box) throw new Error(`no ${use} mailbox found`);
+  return String(box[box.length - 1]);
+}
+
 async function open(env, mailbox, readOnly) {
   const imap = new Imap(await connect(env));
   await imap.read(); // greeting
   await imap.cmd(`LOGIN ${q(env.GMAIL_USER)} ${q(env.GMAIL_PASSWORD)}`);
+  if (mailbox.startsWith('\\')) mailbox = await findUse(imap, mailbox.slice(1));
   const sel = await imap.cmd(`${readOnly ? 'EXAMINE' : 'SELECT'} ${q(mailbox)}`);
   const exists = sel.find(t => t[2] === 'EXISTS');
   imap.exists = exists ? +exists[1] : 0;
@@ -643,7 +657,19 @@ async function list(imap, { max, unreadOnly }) {
   const unseen = (await searchUids(imap, 'UNSEEN')).sort((a, b) => b - a);
   const seen = new Set(unseen);
   const rest = unreadOnly ? [] : (await searchUids(imap, 'ALL')).filter(u => !seen.has(u)).sort((a, b) => b - a);
-  const picked = [...unseen, ...rest].slice(0, max);
+  const messages = await describe(imap, [...unseen, ...rest].slice(0, max));
+  return { total: imap.exists, unread: unseen.length, messages };
+}
+
+// Gmail search syntax over All Mail (archived mail included). Non-ASCII goes as a non-synchronizing literal (Gmail has LITERAL-).
+async function search(imap, { query, max }) {
+  const arg = /^[\x20-\x7e]*$/.test(query) ? q(query) : `{${Buffer.byteLength(query)}+}\r\n${query}`;
+  const uids = (await searchUids(imap, `CHARSET UTF-8 X-GM-RAW ${arg}`)).sort((a, b) => b - a);
+  const messages = (await describe(imap, uids.slice(0, max))).map(m => ({ ...m, uid: `a${m.uid}` }));
+  return { matches: uids.length, messages, note: 'pass uid as is to get/attachment' };
+}
+
+async function describe(imap, picked) {
   const messages = [];
   if (picked.length) {
     const heads = await fetchItems(imap, picked.join(','), 'UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)] BODYSTRUCTURE');
@@ -661,15 +687,10 @@ async function list(imap, { max, unreadOnly }) {
       messages.push({ uid, date: Number.isNaN(t) ? null : new Date(t).toISOString(), from: h.from ?? '', subject: h.subject ?? '', unread: !(d.flags ?? []).includes('\\seen'), starred: (d.flags ?? []).includes('\\flagged'), snippet });
     }
   }
-  return { total: imap.exists, unread: unseen.length, messages };
+  return messages;
 }
 
-// Moves to the mailbox with the given SPECIAL-USE attribute (names are localized).
-async function move(imap, set, use) {
-  const box = (await imap.cmd('LIST "" "*"')).find(t => t[1] === 'LIST' && Array.isArray(t[2]) && t[2].some(a => a.toLowerCase() === `\\${use}`.toLowerCase()));
-  if (!box) throw new Error(`no ${use} mailbox found`);
-  await imap.cmd(`UID MOVE ${set} ${q(String(box[box.length - 1]))}`);
-}
+const move = async (imap, set, use) => imap.cmd(`UID MOVE ${set} ${q(await findUse(imap, use))}`);
 
 async function act(imap, cmd, uids) {
   const set = uids.join(',');
@@ -693,8 +714,10 @@ export async function run(argv, env, { stdin = '' } = {}) {
   const e2 = { ...env, GMAIL_PASSWORD: env.GMAIL_PASSWORD.replace(/\s+/g, '') }; // Google shows app passwords in groups
   let imap;
   try {
-    imap = await open(e2, 'INBOX', cmd === 'list' || cmd === 'get' || cmd === 'attachment');
-    const r = cmd === 'list' ? await list(imap, v) : cmd === 'get' ? await get(imap, v) : cmd === 'attachment' ? await attachment(imap, v) : await act(imap, cmd, v.uids);
+    const readOnly = ['list', 'search', 'get', 'attachment'].includes(cmd);
+    imap = await open(e2, cmd === 'search' || v.all ? '\\All' : 'INBOX', readOnly);
+    const r = cmd === 'list' ? await list(imap, v) : cmd === 'search' ? await search(imap, v) : cmd === 'get' ? await get(imap, v) : cmd === 'attachment' ? await attachment(imap, v) : await act(imap, cmd, v.uids);
+    if (v.all) r.uid = `a${r.uid}`;
     return { code: 0, stdout: JSON.stringify(r) };
   } catch (e) {
     if (e.message === 'message too large') return { code: 1, stdout: JSON.stringify({ error: 'message too large', size: e.size }) };
@@ -707,7 +730,7 @@ export async function run(argv, env, { stdin = '' } = {}) {
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   let stdin = '';
-  if (!['list', 'get', 'attachment'].includes(process.argv[2])) { try { stdin = fs.readFileSync(0, 'utf8'); } catch { /* no stdin */ } }
+  if (!['list', 'search', 'get', 'attachment'].includes(process.argv[2])) { try { stdin = fs.readFileSync(0, 'utf8'); } catch { /* no stdin */ } }
   const r = await run(process.argv.slice(2), process.env, { stdin });
   if (r.stdout) console.log(r.stdout);
   if (r.stderr) console.error(r.stderr);
