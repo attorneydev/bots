@@ -9,6 +9,18 @@ test('no cut before 4 s', () => {
   assert.equal(cutPoint(tone(3 * R, 0.3), 3 * R), 0);
 });
 
+test('the first piece cuts at a 300 ms pause after 1.5 s; later pieces keep the old rule', () => {
+  const early = tone(1.4 * R, 0.03); early.fill(0, 1.4 * R - 0.3 * R);
+  assert.equal(cutPoint(early, 1.4 * R, false, true), 0); // still before 1.5 s
+  const b = tone(2 * R, 0.03); b.fill(0, 2 * R - 0.3 * R);
+  assert.equal(cutPoint(b, 2 * R, false, true), 2 * R); // first piece, 300 ms pause
+  assert.equal(cutPoint(b, 2 * R, false, false), 0); // later piece needs 4 s
+  const short = tone(2 * R, 0.03); short.fill(0, 2 * R - 0.2 * R);
+  assert.equal(cutPoint(short, 2 * R, false, true), 0); // 200 ms quiet is not enough for the first piece
+  const forced = tone(12 * R, 0.03); const q = 11 * R; forced.fill(0, q, q + 320);
+  assert.equal(cutPoint(forced, 12 * R, false, true), q + 320); // still always before 12 s
+});
+
 for (const amp of [0.3, 0.03]) {
   test(`cut at a pause once long enough (speech amplitude ${amp})`, () => {
     const b = tone(4 * R, amp); b.fill(0, 4 * R - 0.4 * R);
