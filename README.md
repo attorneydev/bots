@@ -69,12 +69,16 @@ are in [docs/prompts.md](docs/prompts.md).
 - **Secrets vault and `secret-run`**: secrets are stored per scope and never readable by bots. The operator defines commands
   in `_commands.json`; a bot calls `bots secret-run <id>` and the server injects the secrets and redacts the output.
 - **Bots build their own tools**: a bot can request a secret (`bots secret-ask`, a card in the chat), ask for an
-  operator command it does not have (`bots command request`, a card with Approve/Reject), define its own
+  operator command it does not have (`bots command request`, a card with Approve/Reject), or one that does not exist
+  yet (the card's "Have it built" hands it to the `maintainer` bot, then it becomes an Approve card), define its own
   commands, and publish them to a shared tool library. A bot can also ask you a multiple-choice question
   (`bots ask`): the chat shows buttons and your tap is sent as your next message.
 - **Projects**: group bots under a header and give them a sanitized read-only mirror of your source folders
   (`bin/bots-admin project add|list|remove|assign|order`; the web API never edits `_projects.json`).
 - **Connectors**: remote MCP servers a bot can use without holding the credentials.
+- **Bundled tools** (`opt/tools`, example manifests in `examples/commands.json`): Gmail over IMAP (list, search all mail
+  incl. archive, full message with PDF attachment text, trash/archive/star/read), App Store Connect, GitHub issues, GCP
+  alerts and Mixpanel.
 - **Night queue**: `bots night <command>` runs heavy jobs between 01:00 and 06:00, one at a time.
 - **Bot Builder**: tap "+" to design a new bot in chat. It is not in the bot list; each new bot gets its own session, which
   Approve or Cancel ends.

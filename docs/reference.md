@@ -123,7 +123,7 @@ unknown, missing or extra arg, a secret that does not exist, or an id the bot do
 runs. The command runs in its own transient unit (dynamic user, no home, same network restrictions as bot runs), without a
 shell, with the secrets passed as systemd credentials. systemd's variable expansion is off, so `$VAR` in an argument
 reaches the program literally. stdout and stderr are cut to 64 KB each and any secret value of 8
-or more characters in them is replaced with `[redacted]`. A command defined with `"stdin": true` also receives text piped to the bot's call (`bots secret-run <id> --flag v < file`, at most 64 KB, read only when stdin is not a terminal and not empty); it reaches the program as its standard input. For any other command a call with stdin is refused, and without stdin the program gets an empty one. The unit also gets `BOTS_BOT=<bot>` in its environment. Limits: 30 calls per bot per hour; one `secret-run` per bot at a time and 4 on the machine (otherwise the reply is `busy`, which does not count against the hourly limit).
+or more characters in them is replaced with `[redacted]`. A command defined with `"stdin": true` also receives text piped to the bot's call (`bots secret-run <id> --flag v < file`, at most 64 KB, read only when stdin is not a terminal and not empty); it reaches the program as its standard input. For any other command a call with stdin is refused, and without stdin the program gets an empty one. The unit also gets `BOTS_BOT=<bot>` in its environment. Limits: no hourly cap; one `secret-run` per bot at a time and 4 on the machine (otherwise the reply is `busy`, which does not count against the hourly limit).
 
 ### Bots that build their own tools
 

@@ -69,13 +69,9 @@ test('missing _commands.json means no commands', async () => {
   assert.equal((await t.run(['rep'], {})).ok, false);
 });
 
-test('30 calls per hour per bot', async () => {
-  let ms = 0;
-  const t = setup({ rep: { argv: ['/b'] } }, { now: () => ms });
-  for (let i = 0; i < 30; i++) assert.equal((await t.run(['rep'], {})).ok, true);
-  assert.equal((await t.run(['rep'], {})).error, 'rate limited');
-  ms += 3600_001;
-  assert.equal((await t.run(['rep'], {})).ok, true);
+test('no hourly call limit', async () => {
+  const t = setup({ rep: { argv: ['/b'] } });
+  for (let i = 0; i < 100; i++) assert.equal((await t.run(['rep'], {})).ok, true);
 });
 
 test('output redacted then cut at 64 KB', async () => {
@@ -132,15 +128,13 @@ test('200-char cap applies on its own', async () => {
   assert.equal((await t.run(['rep'], { n: 'a'.repeat(201) })).ok, false);
 });
 
-test('bot: scope per caller, limit per bot', async () => {
+test('bot: scope per caller', async () => {
   const t = setup({ rep: { argv: ['/b'], secrets: { K: 'bot:key' } } }, { commands: ['rep'] });
   const f = createSecretRunFeature({ cfg: t.cfg, engine: { botDef: () => ({ commands: ['rep'] }) }, exec: async (c, a) => { t.calls.push([c, a]); return { code: 0, stdout: '', stderr: '' }; } });
   fs.mkdirSync(path.join(t.cfg.secrets, 'other'));
   fs.writeFileSync(path.join(t.cfg.secrets, 'other/key'), 'otherval-12345');
   await f.ctl['secret-run']('other', ['rep'], {});
   assert.ok(t.calls[0][1].includes(`LoadCredential=K:${t.cfg.secrets}/other/key`));
-  for (let i = 0; i < 30; i++) await f.ctl['secret-run']('mybot', ['rep'], {});
-  assert.equal((await f.ctl['secret-run']('mybot', ['rep'], {})).error, 'rate limited');
   assert.equal((await f.ctl['secret-run']('other', ['rep'], {})).ok, true);
 });
 
