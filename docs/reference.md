@@ -235,7 +235,9 @@ queued runs start and the limited run is retried once, resuming its session; a r
 
 ## Model vendors and usage limits
 
-Bot settings accept a primary selection and an optional fallback, each with a provider ID and model. Existing bots keep their Claude model, effort, and native Claude fallback. The chat composer can override the selection for one message. A run records its provider and model so queued messages and history remain understandable after a settings change.
+Bot settings accept a primary selection and an optional fallback, each with a provider ID and model. Existing bots keep their Claude model, effort, and native Claude fallback. The chat composer uses the same provider-rail and searchable model picker as bot settings; it can override the selection for the conversation. A run records its provider and model so queued messages and history remain understandable after a settings change.
+
+Switching to another provider mid-conversation starts a fresh provider session with the bot's normal system instructions and a bounded copy of the visible user and assistant history. Raw tool output, mention context, attachments, and credentials are not copied. Selecting **New chat** starts a new conversation without replaying history.
 
 Usage limits hold only the affected quota pool. A configured fallback can accept a fresh request while the primary is held. A limited tool-free draft request can restart once on its configured fallback if it started with a fresh session and recorded no tool activity. The operator can also explicitly continue a limited or failed run with a fresh session. That sends the original user message without previous tool output or @mention context.
 

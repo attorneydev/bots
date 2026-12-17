@@ -1,7 +1,7 @@
 // Bot profile: tap the avatar or name in a chat header. Tabs: Instructions (its CLAUDE.md, editable) and
 // Routines (on/off switch; each scheduled run can be paused or deleted). Delete bot: trash icon in the header.
 import { $, el, api, enc, sheet, when, schedWhen, icon, hooks, paintAvatar } from './core.js';
-import { catalog, forPreset, picker } from './provider-picker.js';
+import { catalog, picker } from './provider-picker.js';
 
 const s = sheet('profile', '');
 const titleEl = document.querySelector('#profile .title');
@@ -157,7 +157,8 @@ nameSave.onclick = async () => {
     if (generation !== profileGeneration || $('ctitle').dataset.name !== saving) return;
     primaryPicker?.commit(); fallbackPicker?.commit();
     loadedBot = { ...loadedBot, model: body.primary?.providerId === 'claude' ? body.primary.model : body.model ?? loadedBot.model, effort: effortSel.value };
-    primaryPicker?.setDefault({ providerId: 'claude', model: loadedBot.model });
+    primaryPicker?.setDefault({ providerId: 'claude', model: loadedBot.model,
+      options: { effort: loadedBot.effort, ...(loadedBot.fallbackModel ? { fallbackModel: loadedBot.fallbackModel } : {}) } });
 
     const shown = nameIn.value.trim() || name;
     $('ctitle').textContent = titleEl.textContent = shown; paintAvatar($('cav'), shown);
@@ -187,14 +188,15 @@ async function open() {
     const [ins, d, providers] = await Promise.all([api(`/bots/${enc(opened)}/instructions`), api(`/bots/${enc(opened)}`), catalog()]);
     if (generation !== profileGeneration || $('ctitle').dataset.name !== opened) return;
     renderName(d.bot, ins.editable);
-    const entries = forPreset(providers, d.bot.preset);
+    const entries = providers ?? [];
     const showPickers = entries.length || d.bot.primary || d.bot.fallback;
     legacyField.hidden = !!showPickers;
     if (showPickers) {
-      const defaultSelection = { providerId: 'claude', model: d.bot.model || 'opus' };
+      const defaultSelection = { providerId: 'claude', model: d.bot.model || 'opus',
+        options: { effort: EFFORTS.includes(d.bot.effort) ? d.bot.effort : 'medium', ...(d.bot.fallbackModel ? { fallbackModel: d.bot.fallbackModel } : {}) } };
       const unavailable = providers === null ? 'Catalog unavailable' : 'Unavailable';
-      primaryPicker = picker(entries, d.bot.primary, 'Use legacy Claude model', { label: 'Primary model', defaultSelection, unavailable });
-      fallbackPicker = picker(entries, d.bot.fallback, 'No fallback', { label: 'Fallback model', unavailable });
+      primaryPicker = picker(entries, d.bot.primary, 'Use legacy Claude model', { label: 'Primary model', defaultSelection, unavailable, allowEmpty: true, preset: d.bot.preset });
+      fallbackPicker = picker(entries, d.bot.fallback, 'No fallback', { label: 'Fallback model', unavailable, allowEmpty: true, preset: d.bot.preset });
       providerSets.append(labeled('Primary model', primaryPicker.root, 'pprimary'), labeled('Fallback model', fallbackPicker.root, 'pfallback'));
     }
     renderInstructions(ins); renderRoutines({ ...d, editable: ins.editable });

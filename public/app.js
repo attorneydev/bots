@@ -1,7 +1,7 @@
 import { renderMarkdown } from './md.js';
 import { $, el, api, enc, when, hooks, nav, icon, avatar, paintAvatar, menu, sheet } from './core.js';
 import { createDictation } from './dictate.js';
-import { catalog, forPreset, picker } from './provider-picker.js';
+import { catalog, picker } from './provider-picker.js';
 
 let messagePicker = null, pickerBot = null, pickerGeneration = 0, chatGeneration = 0;
 function resetProviderPicker() {
@@ -12,16 +12,16 @@ function resetProviderPicker() {
 }
 function loadProviderPicker(bot) {
   const key = `${bot.name}:${bot.preset}`;
-  const defaultSelection = bot.primary ?? { providerId: 'claude', model: bot.model ?? 'opus' };
+  const defaultSelection = bot.activeSelection ?? bot.primary ?? { providerId: 'claude', model: bot.model ?? 'opus',
+    options: { effort: bot.effort ?? 'medium', ...(bot.fallbackModel ? { fallbackModel: bot.fallbackModel } : {}) } };
   if (pickerBot === key) { messagePicker?.setDefault(defaultSelection); return; }
   resetProviderPicker();
   pickerBot = key;
   const generation = pickerGeneration;
   catalog().then(entries => {
     if (cur !== bot.name || generation !== pickerGeneration) return;
-    const available = forPreset(entries, bot.preset);
-    if (!available.length) { pickerBot = null; return; }
-    messagePicker = picker(available, null, 'Bot default', { defaultSelection });
+    if (!entries?.length) { pickerBot = null; return; }
+    messagePicker = picker(entries, null, 'Bot default', { defaultSelection, docked: true, preset: bot.preset });
     $('chatmodel').replaceChildren(messagePicker.root);
   });
 }

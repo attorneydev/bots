@@ -673,6 +673,70 @@ test('a configured regional draft fallback starts during a Claude hold, while to
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
+test('provider switching carries the conversation into a fresh session and keeps the selected route', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'handoff-'));
+  const t = mk({ tmp, cfgOverrides: { current: path.join(tmp, 'opt') }, bots: { alpha: { preset: 'draft' } } });
+  fs.writeFileSync(path.join(t.tmp, 'home', '_common.md'), 'SHARED INSTRUCTION');
+  fs.writeFileSync(path.join(t.tmp, 'home', 'alpha', 'CLAUDE.md'), 'BOT INSTRUCTION');
+  fs.mkdirSync(t.cfg.current, { recursive: true });
+  fs.writeFileSync(path.join(t.cfg.current, 'inference-worker.mjs'), '');
+  const dir = path.join(t.cfg.serverDir, 'provider-brokers');
+  fs.mkdirSync(dir);
+  const server = net.createServer();
+  server.listen(path.join(dir, 'regional.sock'));
+  await once(server, 'listening');
+  try {
+    fs.writeFileSync(t.cfg.providersFile, JSON.stringify({
+      regional: { vendor: 'openai', driver: 'inference-broker', quotaPoolId: 'openai-eu',
+        enabled: true, models: ['model'], launch: { region: 'eu' } },
+    }));
+    t.engine.reload();
+    const first = t.engine.submit('alpha', {
+      prompt: 'Remember the project deadline.\n\nAttached (read with the Read tool; deleted after 7 days, copy what you need to keep):\n- /old-provider/file',
+      context: 'Other bot context',
+    });
+    await until(() => t.started.length === 1);
+    await t.finish(0, line({ type: 'user', message: { content: [{ type: 'tool_result', content: 'Private tool response' }] } }) + RESULT);
+    await until(() => t.status('alpha', first.run.id) === 'done');
+
+    const second = t.engine.submit('alpha', { prompt: 'What did we decide?', selection: { providerId: 'regional', model: 'model' } });
+    assert.ok(second.ok);
+    assert.equal(second.run.resume, false);
+    assert.equal(second.run.conversationId, first.run.conversationId);
+    assert.notEqual(second.run.sessionId, first.run.sessionId);
+    await until(() => t.started.length === 2);
+    const prompt = t.started[1].args.find(a => a.startsWith('StandardInput=file:')).slice('StandardInput=file:'.length);
+    const replay = fs.readFileSync(prompt, 'utf8');
+    assert.match(replay, /\[Historical user; user_message; run=[^\]]+\]\nRemember the project deadline\./);
+    assert.match(replay, /\[Historical assistant; assistant_message; run=[^\]]+\]\nok/);
+    assert.ok(replay.endsWith('What did we decide?'));
+    assert.doesNotMatch(replay, /Private tool response|Other bot context|old-provider/);
+    const system = fs.readFileSync(path.join(t.cfg.ctlDir, 'alpha', 'system.md'), 'utf8');
+    assert.match(system, /SHARED INSTRUCTION/);
+    assert.match(system, /BOT INSTRUCTION/);
+    await t.finish(1);
+    await until(() => t.status('alpha', second.run.id) === 'done');
+
+    const third = t.engine.submit('alpha', { prompt: 'And the next milestone?' });
+    assert.equal(third.run.selection.providerId, 'regional');
+    assert.equal(third.run.conversationId, first.run.conversationId);
+    await until(() => t.started.length === 3);
+    await t.finish(2);
+    await until(() => t.status('alpha', third.run.id) === 'done');
+
+    const back = t.engine.submit('alpha', { prompt: 'Back to Claude', selection: { providerId: 'claude', model: 'sonnet' } });
+    assert.ok(back.ok);
+    assert.equal(back.run.resume, false);
+    assert.equal(back.run.conversationId, first.run.conversationId);
+    await until(() => t.started.length === 4);
+    const backPrompt = t.started[3].args.find(a => a.startsWith('StandardInput=file:')).slice('StandardInput=file:'.length);
+    assert.match(fs.readFileSync(backPrompt, 'utf8'), /And the next milestone/);
+    const fresh = t.engine.submit('alpha', { prompt: 'Unrelated', newSession: true });
+    assert.notEqual(fresh.run.conversationId, first.run.conversationId);
+    assert.ok(!fresh.run.handoff);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
 test('manual continuation requires confirmation and links a fresh session once', async () => {
   const t = mk();
   const a = t.engine.submit('alpha', { prompt: 'task', context: 'private context' });
