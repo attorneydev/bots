@@ -3,17 +3,26 @@ import { $, el, api, enc, when, hooks, nav, icon, avatar, paintAvatar, menu, she
 import { createDictation } from './dictate.js';
 import { catalog, forPreset, picker } from './provider-picker.js';
 
-let messagePicker = null, pickerBot = null;
+let messagePicker = null, pickerBot = null, pickerGeneration = 0, chatGeneration = 0;
+function resetProviderPicker() {
+  pickerGeneration++;
+  pickerBot = null;
+  messagePicker?.destroy();
+  messagePicker = null;
+}
 function loadProviderPicker(bot) {
-  if (pickerBot === bot.name) return;
-  pickerBot = bot.name;
-  messagePicker?.root.remove(); messagePicker = null;
+  const key = `${bot.name}:${bot.preset}`;
+  const defaultSelection = bot.primary ?? { providerId: 'claude', model: bot.model ?? 'opus' };
+  if (pickerBot === key) { messagePicker?.setDefault(defaultSelection); return; }
+  resetProviderPicker();
+  pickerBot = key;
+  const generation = pickerGeneration;
   catalog().then(entries => {
-    if (cur !== bot.name || pickerBot !== bot.name) return;
+    if (cur !== bot.name || generation !== pickerGeneration) return;
     const available = forPreset(entries, bot.preset);
     if (!available.length) { pickerBot = null; return; }
-    messagePicker = picker(available);
-    document.querySelector('.composer .opts').append(messagePicker.root);
+    messagePicker = picker(available, null, 'Bot default', { defaultSelection });
+    $('chatmodel').replaceChildren(messagePicker.root);
   });
 }
 
@@ -431,10 +440,10 @@ $('msgs').addEventListener('touchcancel', endSwipe);
 
 async function loadChat() {
   if (!cur) return;
+  const generation = chatGeneration;
   let d;
-  try { d = await api('/bots/' + enc(cur)); } catch (e) { $('cerr').textContent = e.message; return; }
-  if (!cur) return;
-  if (cur !== d.bot.name) return;
+  try { d = await api('/bots/' + enc(cur)); } catch (e) { if (generation === chatGeneration) $('cerr').textContent = e.message; return; }
+  if (generation !== chatGeneration || cur !== d.bot.name) return;
   loadProviderPicker(d.bot);
   try { renderChat(d); } catch (e) { console.error(e); }
 }
@@ -693,6 +702,7 @@ function openChat(name) {
   for (const s of document.querySelectorAll('.sheet.open')) if (s.id !== 'chat') s.classList.remove('open');
   if (name === cur && $('chat').classList.contains('open')) { loadChat(); return; } // keep a half-typed message
   flushDraft(); rememberScroll(); restoreTop = scrollPos.get(name) ?? null; unseen = false;
+  chatGeneration++; resetProviderPicker();
   cur = name; replyTo = null; editId = null; lastSig = null; drawn = new Set(); showChip(); const shown = state?.bots.find(x => x.name === name)?.displayName || name; $('ctitle').textContent = shown; $('ctitle').dataset.name = name; paintAvatar($('cav'), shown); $('cstat').replaceChildren();
   let d = ''; try { d = localStorage.getItem(draftKey(name)) || ''; } catch { /* blocked */ }
   $('text').value = d; grow(); $('newses').checked = false; $('cerr').textContent = ''; files = []; showFiles();
@@ -703,7 +713,7 @@ function openChat(name) {
 nav.openChat = openChat;
 nav.projects = () => state?.projects || [];
 nav.botExists = name => (state?.bots || []).some(b => b.name === name);
-$('back').onclick = () => { flushDraft(); rememberScroll(); cur = null; presence(); closeStream(); clearInterval(chatTimer); $('chat').classList.remove('open'); loadList(); };
+$('back').onclick = () => { flushDraft(); rememberScroll(); chatGeneration++; resetProviderPicker(); cur = null; presence(); closeStream(); clearInterval(chatTimer); $('chat').classList.remove('open'); loadList(); };
 
 // ---- attachments: uploaded at once into the bot's read-only upload dir; the message names their paths
 const MAX_FILE = 10 * 1024 * 1024;

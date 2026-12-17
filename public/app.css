@@ -434,3 +434,50 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 #jump { position:absolute; right:14px; bottom:100%; margin-bottom:8px; z-index:2; width:40px; height:40px; min-height:40px; box-shadow:0 2px 10px rgba(0,0,0,.4); border:1px solid var(--line); }
 #jump[hidden] { display:none; }
 #jump.new::after { content:""; position:absolute; top:2px; right:2px; width:10px; height:10px; border-radius:50%; background:var(--acc-t); border:2px solid var(--bg); }
+
+/* Model selection shares the chat's compact controls and the profile's fields. */
+.composer { container-type:inline-size; }
+#chatmodel { margin-left:auto; min-width:0; max-width:60%; }
+#chatmodel:empty { display:none; }
+#chatmodel .model-trigger { width:100%; }
+@container (max-width: 460px) {
+  .opts:has(#chatmodel:not(:empty)) .hint { display:none; }
+}
+.model-trigger { min-height:44px; max-width:100%; min-width:0; padding:0; border:0; background:none; text-align:left; justify-content:flex-start; }
+.model-pill { display:flex; align-items:center; gap:7px; padding:0 10px; height:30px; border:1px solid var(--line); border-radius:999px; min-width:0; color:var(--mut); font-size:12.5px; }
+.model-pill svg { flex:none; }
+.model-trigger-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--fg); }
+.model-chevron { transform:rotate(90deg); }
+.model-trigger:hover .model-pill, .model-trigger[aria-expanded=true] .model-pill { background:var(--acc-bg); border-color:var(--seg); }
+.profile-models { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.profile-models:empty { display:none; }
+.profile-models .f { display:grid; gap:5px; min-width:0; }
+.profile-models label { color:var(--mut); font-size:12px; }
+.profile-models .model-pill { height:44px; width:100%; border-radius:12px; background:var(--field); font-size:14px; padding:0 12px; }
+.profile-models .model-chevron { margin-left:auto; }
+@media (max-width: 480px) { .profile-models { grid-template-columns:1fr; } }
+
+.model-dialog { position:fixed; margin:0; padding:0; border:1px solid var(--line); border-radius:15px; color:var(--fg); background:var(--surface);
+  max-width:none; box-shadow:0 16px 48px #000b; overflow:hidden; outline:none; }
+.model-dialog[open] { display:flex; flex-direction:column; }
+.model-dialog::backdrop { background:transparent; }
+.model-dialog-head { display:flex; justify-content:space-between; align-items:center; min-height:44px; gap:10px; padding:0 8px 0 15px; }
+.model-dialog-head h2 { font-size:15px; margin:0; font-weight:600; }
+.model-close { border:0; border-radius:10px; background:transparent; padding:0; width:44px; color:var(--mut); font-size:22px; }
+.model-close:hover { background:var(--acc-bg); color:var(--fg); }
+.model-search:focus-visible { outline:1px solid var(--acc-t); outline-offset:-1px; }
+.model-dialog .model-search { align-self:stretch; width:calc(100% - 20px); min-width:0; flex:none; margin:0 10px 8px; padding:0 10px; min-height:42px; border-radius:8px; background:var(--field); font-size:16px; }
+.model-results { min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 6px 6px; border-top:1px solid var(--line2); }
+.model-group-head { display:flex; align-items:baseline; gap:6px; padding:10px 9px 3px; font-size:11px; font-weight:600; color:var(--mut); }
+.model-group-head span { font-weight:400; color:var(--faint); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.model-option { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; padding:5px 9px; border-radius:8px; font-size:14px; cursor:pointer; }
+.model-option.active { background:var(--acc-bg); outline:1px solid var(--line); outline-offset:-1px; }
+.model-option[aria-disabled=true] { color:var(--mut); cursor:default; }
+.model-option svg { flex:none; color:var(--acc-t); }
+.model-option-label { overflow-wrap:anywhere; min-width:0; }
+.model-option-note { font-size:11px; text-align:right; flex:none; color:var(--faint); }
+.model-empty { margin:0; padding:12px 15px 20px; font-size:13px; color:var(--mut); }
+@media (max-width:600px) {
+  .model-dialog { border-radius:18px 18px 0 0; padding-bottom:env(safe-area-inset-bottom); }
+  .model-dialog::backdrop { background:#0009; }
+}

@@ -125,35 +125,58 @@ const modelSel = el('select'), effortSel = el('select');
 for (const v of MODELS) { const o = el('option', null, cap(v)); o.value = v; modelSel.append(o); }
 for (const v of EFFORTS) { const o = el('option', null, cap(v)); o.value = v; effortSel.append(o); }
 const labeled = (text, input, id) => { const f = el('div', 'f'), l = el('label', null, text); input.id = id; l.htmlFor = id; f.append(l, input); return f; };
-let primaryPicker, fallbackPicker;
-const providerSets = el('div', 'psets');
-const sets = el('div', 'psets'); sets.append(labeled('Model', modelSel, 'pmodel'), labeled('Effort', effortSel, 'peffort'));
+let primaryPicker, fallbackPicker, loadedBot, profileGeneration = 0;
+const providerSets = el('div', 'profile-models');
+const effortField = labeled('Reasoning effort', effortSel, 'peffort');
+const legacyField = labeled('Primary model', modelSel, 'pmodel');
+const sets = el('div', 'psets'); sets.append(legacyField, effortField);
 function renderName(b, editable) {
   nameRow.hidden = !editable; nameIn.value = b.displayName || ''; nameIn.placeholder = b.name; nameErr.textContent = '';
   if (b.model && ![...modelSel.options].some(o => o.value === b.model)) { const o = el('option', null, b.model); o.value = b.model; modelSel.append(o); }
+  loadedBot = b;
   modelSel.value = b.model || 'opus';
   effortSel.value = EFFORTS.includes(b.effort) ? b.effort : 'medium';
   nameHint.textContent = `ID: ${b.name} (used in links and folders; it does not change). Model and effort apply from the next message.`;
 }
 nameSave.onclick = async () => {
+  const generation = profileGeneration, saving = name;
   nameSave.disabled = true; nameErr.textContent = '';
   try {
-    const body = { displayName: nameIn.value, model: modelSel.value, effort: effortSel.value };
-    if (primaryPicker?.changed()) body.primary = primaryPicker.value();
+    const body = { displayName: nameIn.value };
+    if (!primaryPicker && modelSel.value !== loadedBot.model) body.model = modelSel.value;
+    if (effortSel.value !== loadedBot.effort) body.effort = effortSel.value;
+    if (primaryPicker?.changed()) {
+      const selection = primaryPicker.value();
+      if (selection?.providerId === 'claude') {
+        const fallbackModel = loadedBot.fallbackModel;
+        body.primary = { ...selection, options: { ...(fallbackModel ? { fallbackModel } : {}), ...selection.options, effort: effortSel.value } };
+      } else body.primary = selection;
+    }
     if (fallbackPicker?.changed()) body.fallback = fallbackPicker.value();
-    await api(`/bots/${enc(name)}/settings`, body);
+    await api(`/bots/${enc(saving)}/settings`, body);
+    if (generation !== profileGeneration || $('ctitle').dataset.name !== saving) return;
+    primaryPicker?.commit(); fallbackPicker?.commit();
+    loadedBot = { ...loadedBot, model: body.primary?.providerId === 'claude' ? body.primary.model : body.model ?? loadedBot.model, effort: effortSel.value };
+    primaryPicker?.setDefault({ providerId: 'claude', model: loadedBot.model });
+
     const shown = nameIn.value.trim() || name;
     $('ctitle').textContent = titleEl.textContent = shown; paintAvatar($('cav'), shown);
     for (const fn of hooks.renamed) fn();
     nameSave.textContent = 'Saved'; setTimeout(() => { nameSave.textContent = 'Save'; }, 1500);
-  } catch (e) { nameErr.textContent = e.message; }
-  nameSave.disabled = false;
+  } catch (e) { if (generation === profileGeneration) nameErr.textContent = e.message; }
+  finally { if (generation === profileGeneration) nameSave.disabled = false; }
 };
-nameRow.append(nameIn, sets, providerSets, nameSave, nameHint, nameErr);
+nameRow.append(nameIn, providerSets, sets, nameSave, nameHint, nameErr);
 
 async function open() {
   name = $('ctitle').dataset.name;
   if (!name) return;
+  const generation = ++profileGeneration, opened = name;
+  primaryPicker?.destroy(); fallbackPicker?.destroy();
+  primaryPicker = fallbackPicker = null; providerSets.replaceChildren();
+  nameRow.hidden = true;
+  nameSave.disabled = false;
+  nameSave.textContent = 'Save';
   titleEl.textContent = $('ctitle').textContent;
   panels.instructions.replaceChildren(el('div', 'hint', 'Loading…')); panels.routines.replaceChildren();
   del.hidden = true; delErr.textContent = '';
@@ -161,17 +184,22 @@ async function open() {
   show(current);
   s.open();
   try {
-    const [ins, d] = await Promise.all([api(`/bots/${enc(name)}/instructions`), api(`/bots/${enc(name)}`)]);
+    const [ins, d, providers] = await Promise.all([api(`/bots/${enc(opened)}/instructions`), api(`/bots/${enc(opened)}`), catalog()]);
+    if (generation !== profileGeneration || $('ctitle').dataset.name !== opened) return;
     renderName(d.bot, ins.editable);
-    primaryPicker = fallbackPicker = null; providerSets.replaceChildren();
-    const entries = forPreset(await catalog(), d.bot.preset);
-    if (entries.length) {
-      primaryPicker = picker(entries, d.bot.primary, 'Legacy model'); fallbackPicker = picker(entries, d.bot.fallback, 'No fallback');
-      providerSets.append(labeled('Primary provider and model', primaryPicker.root, 'pprimary'), labeled('Fallback provider and model', fallbackPicker.root, 'pfallback'));
+    const entries = forPreset(providers, d.bot.preset);
+    const showPickers = entries.length || d.bot.primary || d.bot.fallback;
+    legacyField.hidden = !!showPickers;
+    if (showPickers) {
+      const defaultSelection = { providerId: 'claude', model: d.bot.model || 'opus' };
+      const unavailable = providers === null ? 'Catalog unavailable' : 'Unavailable';
+      primaryPicker = picker(entries, d.bot.primary, 'Use legacy Claude model', { label: 'Primary model', defaultSelection, unavailable });
+      fallbackPicker = picker(entries, d.bot.fallback, 'No fallback', { label: 'Fallback model', unavailable });
+      providerSets.append(labeled('Primary model', primaryPicker.root, 'pprimary'), labeled('Fallback model', fallbackPicker.root, 'pfallback'));
     }
     renderInstructions(ins); renderRoutines({ ...d, editable: ins.editable });
     del.hidden = !ins.editable || name === 'builder';
-  } catch (e) { panels.instructions.replaceChildren(el('div', 'banner', 'Error: ' + e.message)); }
+  } catch (e) { if (generation === profileGeneration) panels.instructions.replaceChildren(el('div', 'banner', 'Error: ' + e.message)); }
 }
 
 del.onclick = async () => {
