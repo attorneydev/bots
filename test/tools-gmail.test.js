@@ -6,7 +6,8 @@ import { parseArgs, parseUids, validate, decodeWords, parseHeaders, bodyText, ht
 
 test('parseUids and validate', () => {
   assert.deepEqual(parseUids('1, 2\n3 3,40'), [1, 2, 3, 40]);
-  for (const bad of ['', '  ', '1;2', 'a', '-1', '1.5', '12345678901']) assert.throws(() => parseUids(bad), /uids|1-300/);
+  for (const bad of ['', '  ', '1;2', 'a', 'A1', 'aa1', '-1', '1.5', '12345678901']) assert.throws(() => parseUids(bad), /uids|1-300/);
+  assert.deepEqual(parseUids('12 a12 a012 12'), [12, 'a12']);
   assert.throws(() => parseUids(Array.from({ length: 301 }, (_, i) => i + 1).join(' ')), /1-300/);
   assert.equal(parseUids(Array.from({ length: 300 }, (_, i) => i + 1).join(' ')).length, 300);
   assert.deepEqual(validate('list', { max: '5' }), { max: 5, unreadOnly: false });
@@ -230,6 +231,16 @@ test('end to end: list, actions, login failure, nothing sensitive leaked', async
     assert.ok(s.log.includes('UID STORE 12 +FLAGS.SILENT (\\Seen \\Flagged)'));
     assert.equal(JSON.parse((await run(['read'], env, { stdin: '12' })).stdout).count, 1);
     assert.ok(!s.log.some(l => /EXPUNGE|DELETE/i.test(l)));
+
+    s.log.length = 0; // archived mail from search: actions run in All Mail
+    assert.deepEqual(JSON.parse((await run(['trash'], env, { stdin: '12 a7 a8' })).stdout), { ok: true, count: 3 });
+    assert.deepEqual(s.log.filter(l => /^(SELECT|EXAMINE|UID MOVE)/.test(l)), ['SELECT "INBOX"', 'UID MOVE 12 "[Gmail]/&ANc-p Kutusu"', 'SELECT "[Gmail]/T&APw-m Postalar"', 'UID MOVE 7,8 "[Gmail]/&ANc-p Kutusu"']);
+    s.log.length = 0;
+    await run(['archive'], env, { stdin: 'a7' });
+    assert.ok(s.log.includes('UID STORE 7 -X-GM-LABELS (\\Inbox)') && !s.log.some(l => /^UID MOVE/.test(l)));
+    s.log.length = 0;
+    await run(['important'], env, { stdin: 'a7' });
+    assert.ok(s.log.includes('UID STORE 7 +FLAGS.SILENT (\\Seen \\Flagged)'));
 
     s.log.length = 0;
     const found = JSON.parse((await run(['search', '--query', 'from:boss "x"', '--max', '1'], env)).stdout);

@@ -35,10 +35,11 @@ export function parseArgs(argv) {
   return { cmd, opts };
 }
 
+// Inbox uids as numbers, All Mail uids (from search) as "a123" strings
 export function parseUids(text) {
   const parts = String(text).split(/[\s,]+/).filter(Boolean);
-  if (!parts.every(p => /^[0-9]{1,10}$/.test(p))) throw new Error('uids must be digits only');
-  const uids = [...new Set(parts.map(Number))];
+  if (!parts.every(p => /^a?[0-9]{1,10}$/.test(p))) throw new Error('uids must be digits, or a+digits from search');
+  const uids = [...new Set(parts.map(p => (p[0] === 'a' ? `a${+p.slice(1)}` : +p)))];
   if (uids.length < 1 || uids.length > 300) throw new Error('give 1-300 uids on stdin');
   return uids;
 }
@@ -693,13 +694,24 @@ async function describe(imap, picked) {
 const move = async (imap, set, use) => imap.cmd(`UID MOVE ${set} ${q(await findUse(imap, use))}`);
 
 async function act(imap, cmd, uids) {
-  const set = uids.join(',');
+  const inbox = uids.filter(u => typeof u === 'number'), all = uids.filter(u => typeof u === 'string').map(u => +u.slice(1));
+  if (inbox.length) await actIn(imap, cmd, inbox.join(','), false);
+  if (all.length) {
+    await imap.cmd(`SELECT ${q(await findUse(imap, 'All'))}`);
+    await actIn(imap, cmd, all.join(','), true);
+  }
+  return { ok: true, count: uids.length };
+}
+
+async function actIn(imap, cmd, set, inAll) {
   if (cmd === 'trash') await move(imap, set, 'Trash');
   else if (cmd === 'archive') {
     await imap.cmd(`UID STORE ${set} +FLAGS.SILENT (\\Seen)`);
-    await move(imap, set, 'All'); // Gmail ignores removing the selected mailbox's \Inbox label; moving to All Mail is the documented archive
+    // from Inbox: Gmail ignores removing the selected mailbox's \Inbox label, moving to All Mail is the documented archive;
+    // in All Mail the message is already there, so only the Inbox label goes
+    if (inAll) await imap.cmd(`UID STORE ${set} -X-GM-LABELS (\\Inbox)`);
+    else await move(imap, set, 'All');
   } else await imap.cmd(`UID STORE ${set} +FLAGS.SILENT (${cmd === 'important' ? '\\Seen \\Flagged' : '\\Seen'})`);
-  return { ok: true, count: uids.length };
 }
 
 export async function run(argv, env, { stdin = '' } = {}) {
