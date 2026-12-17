@@ -14,6 +14,8 @@ test('parseBot defaults', () => {
   assert.equal(b.maxRunsPerHour, 6);
   assert.deepEqual(b.schedule, []);
   assert.equal(b.fallbackModel, null);
+  assert.equal(b.primary, null);
+  assert.equal(b.fallback, null);
   assert.equal(b.priority, false);
 });
 
@@ -90,4 +92,31 @@ test('parseBot displayName: optional, trimmed, 1-40 chars string', () => {
   assert.equal(parseBot('news', { description: 'x' }).displayName, null);
   assert.equal(parseBot('news', { description: 'x', displayName: '  Mail Asistanı ' }).displayName, 'Mail Asistanı');
   for (const v of ['x'.repeat(41), '  ', 5]) assert.throws(() => parseBot('news', { description: 'x', displayName: v }), BotDefError);
+});
+
+test('parseBot primary/fallback selections and legacy Claude fields', () => {
+  const b = parseBot('news', {
+    description: 'x',
+    primary: { providerId: 'claude', model: 'claude-opus-4-5[1m]', options: { effort: 'high', fallbackModel: 'haiku' } },
+    fallback: { providerId: 'codex', model: 'gpt-5-codex', options: { reasoningEffort: 'high' } },
+  });
+  assert.deepEqual(b.primary, { providerId: 'claude', model: 'claude-opus-4-5[1m]', options: { effort: 'high', fallbackModel: 'haiku' } });
+  assert.deepEqual(b.fallback, { providerId: 'codex', model: 'gpt-5-codex', options: { reasoningEffort: 'high' } });
+  assert.equal(b.model, 'claude-opus-4-5[1m]');
+  assert.equal(b.effort, 'high');
+  assert.equal(b.fallbackModel, 'haiku');
+
+  const legacy = parseBot('old', { description: 'x', model: 'claude-sonnet-4-5', effort: 'low', fallbackModel: 'haiku' });
+  assert.equal(legacy.model, 'claude-sonnet-4-5');
+  assert.equal(legacy.primary, null);
+  assert.equal(legacy.fallbackModel, 'haiku');
+
+  for (const [field, value] of [
+    ['primary', 'claude'], ['primary', { providerId: 'claude', model: 'opes' }],
+    ['primary', { providerId: 'claude', model: 'sonnet', options: { effort: 'huge' } }],
+    ['fallback', { providerId: 'codex', model: 'bad model' }],
+    ['fallback', { providerId: 'claude', model: 'sonnet', extra: 1 }],
+  ]) {
+    assert.throws(() => parseBot('news', { description: 'x', [field]: value }), e => e instanceof BotDefError && e.field === field);
+  }
 });

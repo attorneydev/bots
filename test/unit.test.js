@@ -34,6 +34,14 @@ test('runArgv loads only the flag settings', () => {
   assert.equal(a[a.indexOf('--fallback-model') + 1], 'haiku');
 });
 
+test('runArgv launches the recorded selection and rejects an unsupported provider', () => {
+  const a = mk({ selection: { providerId: 'claude', model: 'sonnet', options: { effort: 'low' } } });
+  assert.equal(a[a.indexOf('--model') + 1], 'sonnet');
+  assert.equal(a[a.indexOf('--effort') + 1], 'low');
+  assert.ok(!a.includes('--fallback-model'));
+  assert.throws(() => mk({ selection: { providerId: 'codex', model: 'gpt-5-codex' } }), /provider is not supported/);
+});
+
 const head = ['systemd-run', '--unit', 'bots-news-20261205080910-ab12', '--collect', '--quiet', '--expand-environment=no', '--slice=agents.slice', '--uid=bot-news', '--gid=bot-news'];
 const D = '/srv/apps/bots-data';
 const props = [

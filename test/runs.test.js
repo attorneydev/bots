@@ -25,6 +25,7 @@ test('create -> get round trip, prompt cut, files 0600', () => {
     assert.equal(r.prompt.length, 2000);
     assert.equal(r.parentId, null);
     assert.equal(r.resumes, 0);
+    assert.equal(r.selection, null);
     assert.deepEqual(s.get('news', r.id), r);
     const p = s.paths('news', r.id);
     assert.equal(fs.statSync(p.record).mode & 0o777, 0o600);
@@ -104,6 +105,22 @@ test('prune removes old finished runs, keeps old running, removeBot', () => {
     s.removeBot('news');
     assert.deepEqual(s.list('news'), []);
     s.removeBot('../x'); // no throw, no effect
+  } finally { t.done(); }
+});
+
+test('persisted selection round-trips and old records retain unknown selections', () => {
+  const t = tmp();
+  try {
+    const s = createRunStore(t.dir);
+    const selection = { providerId: 'claude', model: 'claude-opus-4-5[1m]', options: { effort: 'high', fallbackModel: 'haiku' } };
+    const r = mk(s, 'news', { selection });
+    assert.deepEqual(s.get('news', r.id).selection, selection);
+    const p = s.paths('news', r.id).record;
+    const old = JSON.parse(fs.readFileSync(p, 'utf8'));
+    delete old.selection;
+    fs.writeFileSync(p, JSON.stringify(old));
+    assert.equal(s.get('news', r.id).selection, null);
+    assert.equal(s.list('news')[0].selection, null);
   } finally { t.done(); }
 });
 

@@ -1,0 +1,5 @@
+# synthetic fixture: provider authentication failure, no captured run
+{"type":"thread.started","thread_id":"0199f0c8-aaaa-bbbb-cccc-0123456789ab"}
+{"type":"turn.started"}
+{"type":"error","message":"401 Unauthorized: invalid API key"}
+{"type":"turn.failed","error":{"message":"401 Unauthorized: invalid API key"}}

@@ -353,3 +353,36 @@ test('settings: name, model, effort; empty removes, keeps other keys, sre 403, u
   fs.writeFileSync(path.join(s.cfg.home, 'sre', 'bot.json'), '{"preset":"sre"}');
   assert.equal((await s.call('POST', ['bots', 'sre', 'settings'], { displayName: 'a' })).code, 403);
 });
+
+test('settings: primary/fallback selections validate, sync Claude fields, and reject disabled providers', async () => {
+  const s = setup();
+  await s.call('POST', ['bots'], body());
+  const file = path.join(s.cfg.home, 'a1', 'bot.json');
+  const primary = { providerId: 'claude', model: 'claude-sonnet-4-5', options: { effort: 'high', fallbackModel: 'haiku' } };
+  assert.deepEqual(await s.call('POST', ['bots', 'a1', 'settings'], { primary }), { code: 200, data: { ok: true } });
+  let j = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(j.primary, primary);
+  assert.equal(j.model, 'claude-sonnet-4-5'); // legacy Claude launch fields stay in step
+  assert.equal(j.effort, 'high');
+  assert.equal(j.fallbackModel, 'haiku');
+
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { model: 'opus', effort: 'low' })).code, 200);
+  j = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(j.primary.model, 'opus');
+  assert.equal(j.primary.options.effort, 'low');
+
+  fs.writeFileSync(s.cfg.providersFile, JSON.stringify({
+    codex: { vendor: 'openai', driver: 'codex', quotaPoolId: 'openai-codex', enabled: true, models: ['gpt-5-codex'] },
+  }));
+  const disabled = { providerId: 'codex', model: 'gpt-5-codex' };
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { primary: disabled })).code, 400);
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { fallback: disabled })).code, 400);
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { fallback: { providerId: 'claude', model: 'not-a-model' } })).code, 400);
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { fallback: { providerId: 'claude', model: 'haiku' } })).code, 200);
+  j = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(j.fallback, { providerId: 'claude', model: 'haiku' });
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { fallback: null })).code, 200);
+  assert.equal('fallback' in JSON.parse(fs.readFileSync(file, 'utf8')), false);
+  assert.equal((await s.call('POST', ['bots', 'a1', 'settings'], { primary: null })).code, 200);
+  assert.equal('primary' in JSON.parse(fs.readFileSync(file, 'utf8')), false);
+});

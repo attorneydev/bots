@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import net from 'node:net';
+import { once } from 'node:events';
 import { loadConfig } from '../lib/config.js';
 import { createRunStore } from "../lib/runs.js";
 import { createEngine } from '../lib/engine.js';
@@ -19,14 +21,14 @@ const DEAD = new Set(); // shared by all engines of a test, so adopting engines 
 const ALL = [];
 afterEach(async () => { for (const e of ALL.splice(0)) { e.engine.close(); for (const s of e.started) DEAD.add(s.unit); } await wait(80); });
 
-function mk({ env = {}, bots = { alpha: {}, beta: {} }, tmp, now, onError } = {}) {
+function mk({ env = {}, bots = { alpha: {}, beta: {} }, tmp, now, onError, cfgOverrides } = {}) {
   tmp ??= fs.mkdtempSync(path.join(os.tmpdir(), 'engine-'));
   const home = path.join(tmp, 'home');
   for (const [n, extra] of Object.entries(bots)) {
     fs.mkdirSync(path.join(home, n), { recursive: true });
     fs.writeFileSync(path.join(home, n, 'bot.json'), JSON.stringify({ description: n, maxRunsPerHour: 60, ...extra }));
   }
-  const cfg = loadConfig({ BOTS_HOME: home, BOTS_DATA: path.join(tmp, 'data'), BOTS_SECRETS: path.join(tmp, 'sec'), BOTS_TZ: 'UTC', ...env });
+  const cfg = { ...loadConfig({ BOTS_HOME: home, BOTS_DATA: path.join(tmp, 'data'), BOTS_SECRETS: path.join(tmp, 'sec'), BOTS_TZ: 'UTC', ...env }), ...cfgOverrides };
   for (const n of Object.keys(bots)) fs.mkdirSync(path.join(cfg.ctlDir, n), { recursive: true });
   const started = []; // {args, stream, unit}
   const dead = DEAD; // units reported inactive
@@ -626,6 +628,71 @@ test('usage limit: status, one notice with a bot, hold, resume retry after the h
   assert.equal(t2.engine.runView('alpha', retryId).retriedBy, undefined);
 });
 
+test('a configured regional draft fallback starts during a Claude hold, while tools stay on Claude', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vendor-'));
+  const t = mk({ tmp, cfgOverrides: { current: path.join(tmp, 'opt') },
+    bots: { alpha: { preset: 'draft', fallback: { providerId: 'regional', model: 'model' } }, beta: {} } });
+  fs.mkdirSync(t.cfg.current, { recursive: true });
+  fs.writeFileSync(path.join(t.cfg.current, 'inference-worker.mjs'), '');
+  const dir = path.join(t.cfg.serverDir, 'provider-brokers');
+  fs.mkdirSync(dir);
+  const socket = path.join(dir, 'regional.sock');
+  const server = net.createServer();
+  server.listen(socket);
+  await once(server, 'listening');
+  try {
+    fs.writeFileSync(t.cfg.providersFile, JSON.stringify({
+      regional: { vendor: 'openai', driver: 'inference-broker', quotaPoolId: 'openai-eu',
+        enabled: true, models: ['model'], launch: { region: 'eu' } },
+    }));
+    t.engine.reload();
+    assert.equal(t.engine.providers().find(provider => provider.id === 'regional').status, 'ready');
+    const bad = t.engine.submit('beta', { prompt: 'unsupported', selection: { providerId: 'regional', model: 'model' } });
+    assert.equal(bad.reason, 'provider_unavailable');
+    const a = t.engine.submit('alpha', { prompt: 'hello', context: 'do not forward this context' });
+    assert.equal(a.ok, true);
+    await until(() => t.started.length === 1);
+    await t.finish(0, LIMIT);
+    await until(() => t.started.length === 2);
+    const previous = t.engine.runView('alpha', a.run.id);
+    const alternate = t.engine.runView('alpha', previous.retriedBy);
+    assert.equal(alternate.selection.providerId, 'regional');
+    assert.equal(alternate.parentId, a.run.id);
+    assert.equal(alternate.resume, false);
+    assert.equal(alternate.prompt, 'hello');
+    assert.notEqual(alternate.sessionId, a.run.sessionId);
+    const { args } = t.started[1];
+    assert.ok(args.includes('RestrictAddressFamilies=AF_UNIX'));
+    assert.ok(args.includes('PrivateNetwork=yes'));
+    assert.ok(args.includes(`BindReadOnlyPaths=${socket}:/run/bots-inference.sock`));
+    assert.ok(!args.some(arg => arg.startsWith('LoadCredential=')));
+    const waiting = t.engine.submit('beta', { prompt: 'hold' });
+    assert.equal(waiting.run.status, 'queued');
+    await t.finish(1);
+    await until(() => t.status('alpha', alternate.id) === 'done');
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('manual continuation requires confirmation and links a fresh session once', async () => {
+  const t = mk();
+  const a = t.engine.submit('alpha', { prompt: 'task', context: 'private context' });
+  await until(() => t.started.length === 1);
+  await t.finish(0, LIMIT);
+  await until(() => t.engine.runView('alpha', a.run.id).retriedBy);
+  const selection = { providerId: 'claude', model: 'sonnet' };
+  assert.equal(t.engine.continueRun('alpha', a.run.id, { selection }).reason, 'confirmation_required');
+  const b = t.engine.continueRun('alpha', a.run.id, { selection, confirm: true });
+  assert.equal(b.ok, true);
+  assert.equal(b.run.parentId, a.run.id);
+  assert.equal(b.run.resume, false);
+  assert.notEqual(b.run.sessionId, a.run.sessionId);
+  assert.equal(b.run.prompt, 'task');
+  const parent = t.engine.runView('alpha', a.run.id);
+  assert.equal(parent.continuedBy, b.run.id);
+  assert.equal(t.status('alpha', parent.retriedBy), 'stopped');
+  assert.equal(t.engine.continueRun('alpha', a.run.id, { selection, confirm: true }).reason, 'bad_run');
+});
+
 test('usage limit: no retry for a bot paused before the finish', async () => {
   const t = mk({ now: () => new Date('2026-12-06T10:00:00Z') });
   const run = t.engine.submit('alpha', { prompt: 'x' });
@@ -664,7 +731,7 @@ test('usage limit: a failing record save still frees the slot, notifies and hold
   const t = mk({ env: { BOTS_MAX_PARALLEL: '1' }, onError: (e) => errs.push(e), now: () => new Date('2026-12-06T10:00:00Z') });
   const a = t.engine.submit('alpha', { prompt: 'x' });
   await until(() => t.started.length === 1);
-  fs.mkdirSync(path.join(t.cfg.serverDir, 'limit.json.tmp')); // the hold file cannot be written
+  fs.mkdirSync(path.join(t.cfg.serverDir, 'cooldowns.json')); // the hold file cannot be written
   const seen = [];
   t.engine.subscribe('alpha', a.run.id, (ev) => seen.push(ev.type));
   await t.finish(0, LIMIT);
@@ -783,6 +850,28 @@ test('a bot changes a bot.json routine through ctl: every 3 days, bot.json rewri
   assert.equal(s.next, '2026-12-08T08:30:00.000Z'); // test tz is UTC
   assert.deepEqual(handleCtl('alpha', { cmd: 'schedule', args: ['remove', 'd0'], data: {} }, ctx), { ok: true });
   assert.deepEqual(t.engine.bot('alpha').schedules, []);
+});
+
+test('runs persist the resolved Claude selection and reject disabled providers for new runs', async () => {
+  const t = mk({ bots: { alpha: { model: 'claude-sonnet-4-5', effort: 'low', fallbackModel: 'haiku' } } });
+  const a = t.engine.submit('alpha', { trigger: 'chat', prompt: 'hi' });
+  assert.ok(a.ok);
+  assert.deepEqual(a.run.selection, { providerId: 'claude', model: 'claude-sonnet-4-5', options: { effort: 'low', fallbackModel: 'haiku' } });
+  assert.deepEqual(t.engine.bot('alpha').runs[0].selection, a.run.selection);
+  await until(() => t.started.length === 1);
+  await t.finish(0);
+  await until(() => t.status('alpha', a.run.id) === 'done');
+
+  const file = path.join(t.cfg.home, 'alpha', 'bot.json');
+  fs.writeFileSync(file, JSON.stringify({ description: 'alpha', primary: { providerId: 'codex', model: 'gpt-5-codex' } }));
+  fs.writeFileSync(t.cfg.providersFile, JSON.stringify({
+    codex: { vendor: 'openai', driver: 'codex', quotaPoolId: 'openai-codex', enabled: true, models: ['gpt-5-codex'] },
+  }));
+  t.engine.reload();
+  const refused = t.engine.submit('alpha', { trigger: 'chat', prompt: 'blocked' });
+  assert.deepEqual(refused, { ok: false, reason: 'provider_disabled' });
+  assert.equal(t.engine.bot('alpha').runs.length, 1);
+  await t.idleDone();
 });
 
 test('@mention context goes to claude, not to the bubble; a gone retry keeps it', async () => {

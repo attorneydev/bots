@@ -1,6 +1,7 @@
 // Bot profile: tap the avatar or name in a chat header. Tabs: Instructions (its CLAUDE.md, editable) and
 // Routines (on/off switch; each scheduled run can be paused or deleted). Delete bot: trash icon in the header.
 import { $, el, api, enc, sheet, when, schedWhen, icon, hooks, paintAvatar } from './core.js';
+import { catalog, forPreset, picker } from './provider-picker.js';
 
 const s = sheet('profile', '');
 const titleEl = document.querySelector('#profile .title');
@@ -124,17 +125,23 @@ const modelSel = el('select'), effortSel = el('select');
 for (const v of MODELS) { const o = el('option', null, cap(v)); o.value = v; modelSel.append(o); }
 for (const v of EFFORTS) { const o = el('option', null, cap(v)); o.value = v; effortSel.append(o); }
 const labeled = (text, input, id) => { const f = el('div', 'f'), l = el('label', null, text); input.id = id; l.htmlFor = id; f.append(l, input); return f; };
+let primaryPicker, fallbackPicker;
+const providerSets = el('div', 'psets');
 const sets = el('div', 'psets'); sets.append(labeled('Model', modelSel, 'pmodel'), labeled('Effort', effortSel, 'peffort'));
 function renderName(b, editable) {
   nameRow.hidden = !editable; nameIn.value = b.displayName || ''; nameIn.placeholder = b.name; nameErr.textContent = '';
-  modelSel.value = MODELS.includes(b.model) ? b.model : 'opus'; // a full claude-* id shows as its family default; saving sets the alias
+  if (b.model && ![...modelSel.options].some(o => o.value === b.model)) { const o = el('option', null, b.model); o.value = b.model; modelSel.append(o); }
+  modelSel.value = b.model || 'opus';
   effortSel.value = EFFORTS.includes(b.effort) ? b.effort : 'medium';
   nameHint.textContent = `ID: ${b.name} (used in links and folders; it does not change). Model and effort apply from the next message.`;
 }
 nameSave.onclick = async () => {
   nameSave.disabled = true; nameErr.textContent = '';
   try {
-    await api(`/bots/${enc(name)}/settings`, { displayName: nameIn.value, model: modelSel.value, effort: effortSel.value });
+    const body = { displayName: nameIn.value, model: modelSel.value, effort: effortSel.value };
+    if (primaryPicker?.changed()) body.primary = primaryPicker.value();
+    if (fallbackPicker?.changed()) body.fallback = fallbackPicker.value();
+    await api(`/bots/${enc(name)}/settings`, body);
     const shown = nameIn.value.trim() || name;
     $('ctitle').textContent = titleEl.textContent = shown; paintAvatar($('cav'), shown);
     for (const fn of hooks.renamed) fn();
@@ -142,7 +149,7 @@ nameSave.onclick = async () => {
   } catch (e) { nameErr.textContent = e.message; }
   nameSave.disabled = false;
 };
-nameRow.append(nameIn, sets, nameSave, nameHint, nameErr);
+nameRow.append(nameIn, sets, providerSets, nameSave, nameHint, nameErr);
 
 async function open() {
   name = $('ctitle').dataset.name;
@@ -155,7 +162,14 @@ async function open() {
   s.open();
   try {
     const [ins, d] = await Promise.all([api(`/bots/${enc(name)}/instructions`), api(`/bots/${enc(name)}`)]);
-    renderName(d.bot, ins.editable); renderInstructions(ins); renderRoutines({ ...d, editable: ins.editable });
+    renderName(d.bot, ins.editable);
+    primaryPicker = fallbackPicker = null; providerSets.replaceChildren();
+    const entries = forPreset(await catalog(), d.bot.preset);
+    if (entries.length) {
+      primaryPicker = picker(entries, d.bot.primary, 'Legacy model'); fallbackPicker = picker(entries, d.bot.fallback, 'No fallback');
+      providerSets.append(labeled('Primary provider and model', primaryPicker.root, 'pprimary'), labeled('Fallback provider and model', fallbackPicker.root, 'pfallback'));
+    }
+    renderInstructions(ins); renderRoutines({ ...d, editable: ins.editable });
     del.hidden = !ins.editable || name === 'builder';
   } catch (e) { panels.instructions.replaceChildren(el('div', 'banner', 'Error: ' + e.message)); }
 }

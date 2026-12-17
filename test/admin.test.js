@@ -29,6 +29,8 @@ test('installSteps argv', () => {
   assert.deepEqual(installSteps(cfg, '/src', '20261205'), [
     ['install', '-d', '-o', 'root', '-g', 'root', '-m', '755', '/o/rel-20261205', '/o/rel-20261205/bin', '/o/rel-20261205/tools'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/claude-wrap.sh', '/o/rel-20261205/claude-wrap.sh'],
+    ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/inference-worker.mjs', '/o/rel-20261205/inference-worker.mjs'],
+    ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/inference-broker.mjs', '/o/rel-20261205/inference-broker.mjs'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/guard.mjs', '/o/rel-20261205/guard.mjs'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/secret-wrap.sh', '/o/rel-20261205/secret-wrap.sh'],
     ['install', '-o', 'root', '-g', 'root', '-m', '755', '/src/opt/bin/bots', '/o/rel-20261205/bin/bots'],

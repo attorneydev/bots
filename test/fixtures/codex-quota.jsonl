@@ -1,0 +1,5 @@
+# synthetic fixture: usage limit with a structured reset hint, no captured run
+{"type":"thread.started","thread_id":"0199f0c8-aaaa-bbbb-cccc-0123456789ab"}
+{"type":"turn.started"}
+{"type":"error","message":"You've hit your usage limit.","code":"usage_limit_reached","status":429,"resets_at":"2026-12-17T18:00:00Z"}
+{"type":"turn.failed","error":{"message":"You've hit your usage limit.","code":"usage_limit_reached","status":429,"resets_at":"2026-12-17T18:00:00Z"}}

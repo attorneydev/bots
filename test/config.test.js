@@ -6,6 +6,8 @@ test('loadConfig defaults and overrides', () => {
   const c = loadConfig({});
   assert.equal(c.serverDir, '/srv/apps/bots-data/_server');
   assert.equal(c.operatorClaudeMd, '/srv/apps/CLAUDE.md');
+  assert.equal(c.providersFile, '/srv/apps/bots-home/_providers.json');
+  assert.equal(loadConfig({ BOTS_HOME: '/tmp/h' }).providersFile, '/tmp/h/_providers.json');
   assert.equal(c.port, 8787);
   assert.deepEqual(c.hosts, ['127.0.0.1:8787', 'localhost:8787']);
   assert.equal(c.tsUser, null);

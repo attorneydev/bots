@@ -1,0 +1,5 @@
+# synthetic fixture: interrupted before completion (no turn.completed or turn.failed), no captured run
+{"type":"thread.started","thread_id":"0199f0c8-aaaa-bbbb-cccc-0123456789ab"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"sleep 100","status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Working on it"}}

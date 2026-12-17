@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHttpServer, checkRequest } from '../lib/http.js';
+import { createParser } from '../lib/providers/claude.js';
 import { createRunStore } from '../lib/runs.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bots-http-'));
@@ -48,6 +49,12 @@ const engine = {
   bot: n => (n === 'news' ? { bot: { name: 'news' }, schedules: [], runs: [] } : null),
   runView: (b, id) => { const r = store.get(b, id); if (!r) return null; const { unit, ...v } = r; return v; },
   events: () => [{ type: 'text', text: 'hi' }],
+  streamParser: () => createParser(),
+  providers: () => [{ id: 'claude', models: ['opus'], status: 'ready' }],
+  continueRun(bot, id, options) {
+    calls.push({ bot, id, ...options });
+    return options.confirm ? { ok: true, run: { id: 'continued' } } : { ok: false, reason: 'confirmation_required' };
+  },
   subscribe(b, id, fn) {
     const r = engine.runView(b, id);
     if (!r) return null;
@@ -104,6 +111,20 @@ test('state: paused is a boolean', async () => {
   assert.match(j.build, /^[0-9a-z]+$/);
   pausedFlag = false;
   assert.equal((await req('GET', '/api/state')).json().paused, false);
+});
+
+test('provider catalog and continuation are gated; messages forward a selection', async () => {
+  const selection = { providerId: 'claude', model: 'opus' };
+  const continuation = `/api/runs/news/${done.id}/continue`;
+  assert.equal((await req('GET', '/api/providers', { host: 'evil.com' })).status, 421);
+  assert.deepEqual((await req('GET', '/api/providers')).json(), engine.providers());
+  assert.equal((await post('/api/bots/news/messages', { text: 'hello', selection: 'opus' })).status, 400);
+  assert.equal((await post('/api/bots/news/messages', { text: 'hello', selection })).status, 202);
+  assert.deepEqual(calls.at(-1).selection, selection);
+  assert.equal((await post(continuation, { selection, confirm: true }, { ...POST, origin: 'https://evil.com' })).status, 403);
+  assert.equal((await post(continuation, { selection })).status, 409);
+  assert.equal((await post(continuation, { selection, confirm: true })).status, 202);
+  assert.deepEqual(calls.at(-1), { bot: 'news', id: done.id, selection, confirm: true });
 });
 
 test('project icon: served with cache header; unknown, missing and traversal ids are 404', async () => {

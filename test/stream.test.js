@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createParser, parseAll, outcome, subagents, toolCounts, lite } from '../lib/stream.js';
+import { subagents, toolCounts, lite } from '../lib/stream.js';
+import { createParser, parseAll, outcome } from '../lib/providers/claude.js';
 
 const L = (o) => JSON.stringify(o) + '\n';
 const SID = '8784e58b-1111-2222-3333-444455556666';
@@ -63,7 +64,7 @@ test('truncated last line without newline', () => {
 
 test('outcome', () => {
   const r = (o) => ({ type: 'result', subtype: 'success', isError: false, text: 't', numTurns: 1, costUsd: 0, sessionId: 's', ...o });
-  assert.deepEqual(outcome([{ type: 'text', text: 'x' }]), { status: 'interrupted', result: null, authFailed: false, limited: false });
+  assert.deepEqual(outcome([{ type: 'text', text: 'x' }]), { status: 'interrupted', result: null, authFailed: false, limited: false, quota: null });
   assert.equal(outcome([r({ subtype: 'error_during_execution', isError: true, numTurns: 0 })]).status, 'gone');
   assert.equal(outcome([r({ isError: true, numTurns: 3 })]).status, 'error');
   const lim = outcome([r({ subtype: 'error_during_execution', isError: true, numTurns: 0, text: 'Usage limit reached' })]);
@@ -181,6 +182,22 @@ test('tool events: short fields unchanged, long copies only when longer', () => 
   assert.equal(ev[1].text.length, 500);
   assert.equal(ev[1].resultFull.length, 4000);
   assert.ok(!('resultFull' in ev[2]));
+});
+
+test('structured quota signal and reset time', () => {
+  const reset = '2026-12-17T18:00:00.000Z';
+  const secs = Date.parse(reset) / 1000;
+  const evs = parseAll(L({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: secs } }));
+  assert.deepEqual(evs, [{ type: 'quota', limited: true, resetAt: reset }]);
+  const limit = fs.readFileSync(new URL('./fixtures/limit.jsonl', import.meta.url), 'utf8');
+  const out = outcome([...evs, ...parseAll(limit)]);
+  assert.equal(out.limited, true);
+  assert.deepEqual(out.quota, { limited: true, resetAt: reset });
+  assert.deepEqual(parseAll(L({ type: 'rate_limit_event', session_id: SID, rate_limit_info: { status: 'allowed', resetsAt: secs } })), [{ type: 'quota', limited: false, resetAt: reset }]);
+  // only a structured hint is used: the fixture's "reset at 3pm" text is not parsed
+  assert.deepEqual(outcome(parseAll(limit)).quota, { limited: true, resetAt: null });
+  const fromResult = outcome(parseAll(L({ type: 'result', subtype: 'success', is_error: true, result: 'usage limit reached', num_turns: 1, resets_at: reset })));
+  assert.deepEqual(fromResult.quota, { limited: true, resetAt: reset });
 });
 
 test('toolCounts: lead tool calls by category, sub-agent launches and their own calls left out, failed results counted', () => {

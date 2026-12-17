@@ -302,4 +302,28 @@ test('finalize records limited', async () => {
   const r = await t.done;
   assert.equal(r.limited, true);
   assert.equal(r.status, 'error');
+  assert.deepEqual(r.quota, { limited: true, resetAt: null });
+});
+
+test('finalize records a structured quota reset time', async () => {
+  const reset = '2026-12-17T18:00:00.000Z';
+  const fx = line({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.parse(reset) / 1000 } })
+    + fs.readFileSync(new URL('./fixtures/limit.jsonl', import.meta.url), 'utf8');
+  const t = setup({ onStart: f => setTimeout(() => fs.appendFileSync(f, fx), 8) });
+  await t.runner.start(t.run, bot, 'c');
+  const r = await t.done;
+  assert.equal(r.status, 'error');
+  assert.equal(r.limited, true);
+  assert.deepEqual(r.quota, { limited: true, resetAt: reset });
+});
+
+test('persisted unsupported provider fails before systemd-run', async () => {
+  const t = setup({ active: [] });
+  const run = t.store.create({ bot: bot.name, trigger: 'chat', prompt: 'x', sessionId: 's2', resume: false, selection: { providerId: 'codex', model: 'gpt-5-codex' } });
+  await t.runner.start(run, bot, 'c');
+  const r = await t.done;
+  assert.equal(r.status, 'error');
+  assert.match(r.error, /provider is not supported/);
+  assert.equal(t.calls.length, 0);
+  assert.equal(t.counter.finishes, 1);
 });

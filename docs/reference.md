@@ -232,3 +232,34 @@ HH:MM"), shown as a banner in the app and as `limitedUntil` in `/health`. The ho
 queued runs start and the limited run is retried once, resuming its session; a run chain gets at most one usage-limit retry and at most one
 "gone" retry (a lost session; both can happen in the same chain), and a retry that hits the limit again is not retried.
 
+
+## Model vendors and usage limits
+
+Bot settings accept a primary selection and an optional fallback, each with a provider ID and model. Existing bots keep their Claude model, effort, and native Claude fallback. The chat composer can override the selection for one message. A run records its provider and model so queued messages and history remain understandable after a settings change.
+
+Usage limits hold only the affected quota pool. A configured fallback can accept a fresh request while the primary is held. A limited tool-free draft request can restart once on its configured fallback if it started with a fresh session and recorded no tool activity. The operator can also explicitly continue a limited or failed run with a fresh session. That sends the original user message without previous tool output or @mention context.
+
+### Regional inference broker
+
+The `inference-broker` driver supports text-only draft bots without connectors. Ops and SRE bots use Claude for execution with tools. The broker processes each draft request independently and does not resume a native conversation.
+
+A separate trusted service owns the provider credential. The installed `inference-broker.mjs` takes arguments `<eu|us> <absolute-socket-path> <allowed-model> [allowed-model ...]`. Run it as a trusted service identity with the `openai-api-key` systemd credential supplied by the operator. Use an OpenAI project and model approved for regional inference. The service connects only to the OpenAI API endpoint for the chosen region. The [OpenAI data residency documentation](https://developers.openai.com/api/docs/guides/data-residency) lists project and model requirements.
+
+Put the Unix socket at `<BOTS_DATA>/_server/provider-brokers/<provider-id>.sock`. Keep the parent directory private and make the socket writable only by the trusted service and the intended draft bot group. For the built-in draft bot that group is `bot-builder`. The transient draft worker gets a private mount of the socket, Unix-domain networking, and no provider credential. The broker starts with an owner-only socket, so set its group and mode after bind as part of service startup. Use a distinct socket and allowlisted model set for each configured provider instance.
+
+Example operator-owned `<BOTS_HOME>/_providers.json` entry for an EU broker with an approved model:
+
+```json
+{
+  "openai-eu": {
+    "vendor": "openai",
+    "driver": "inference-broker",
+    "quotaPoolId": "openai-eu",
+    "enabled": true,
+    "models": ["gpt-6.1-terra"],
+    "launch": { "region": "eu" }
+  }
+}
+```
+
+Set `launch.region` to `eu` or `us` to match the trusted broker. A missing socket or worker marks the provider unavailable. No provider key belongs in the bot definition or provider catalog. Global and China-hosted routes are excluded.

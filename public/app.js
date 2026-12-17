@@ -1,6 +1,21 @@
 import { renderMarkdown } from './md.js';
 import { $, el, api, enc, when, hooks, nav, icon, avatar, paintAvatar, menu, sheet } from './core.js';
 import { createDictation } from './dictate.js';
+import { catalog, forPreset, picker } from './provider-picker.js';
+
+let messagePicker = null, pickerBot = null;
+function loadProviderPicker(bot) {
+  if (pickerBot === bot.name) return;
+  pickerBot = bot.name;
+  messagePicker?.root.remove(); messagePicker = null;
+  catalog().then(entries => {
+    if (cur !== bot.name || pickerBot !== bot.name) return;
+    const available = forPreset(entries, bot.preset);
+    if (!available.length) { pickerBot = null; return; }
+    messagePicker = picker(available);
+    document.querySelector('.composer .opts').append(messagePicker.root);
+  });
+}
 
 const STATUS = { queued: 'queued', running: 'running…', done: 'done', error: 'error', stopped: 'stopped', interrupted: 'interrupted', gone: 'session gone', limited: 'limit reached' };
 const REASON = { unknown_bot: 'Bot not found', paused: 'Paused', queue_full: 'Queue full', breaker: 'Bot temporarily stopped (hourly run limit reached)', bad_reply: 'Reply target is invalid', not_queued: 'That message has already started', no_maintainer: 'There is no maintainer bot', already_sent: 'Already sent to the maintainer' };
@@ -419,6 +434,8 @@ async function loadChat() {
   let d;
   try { d = await api('/bots/' + enc(cur)); } catch (e) { $('cerr').textContent = e.message; return; }
   if (!cur) return;
+  if (cur !== d.bot.name) return;
+  loadProviderPicker(d.bot);
   try { renderChat(d); } catch (e) { console.error(e); }
 }
 
@@ -561,7 +578,20 @@ function renderChat(d) {
       if (run.resultText) { const t = el('div', 'txt'); t.innerHTML = renderMarkdown(run.resultText); bub.append(t); }
       if (run.error) bub.append(el('div', 'line err', run.error));
       if (!run.resultText && !run.error) bub.append(el('div', 'line', STATUS[run.status] || run.status));
+      if (run.selection) bub.append(el('div', 'hint', `${run.selection.providerId} · ${run.selection.model}`));
       b.append(bub, under(run));
+      if (run.status === 'limited' && !run.continuedBy) {
+        const button = el('button', 'mini', 'Continue with selected model');
+        button.onclick = async () => {
+          const selection = messagePicker?.value();
+          if (!selection) { alert('Select a provider and model first.'); return; }
+          if (!confirm('Continue this limited run with the selected model?')) return;
+          button.disabled = true;
+          try { await api(`/runs/${enc(run.bot)}/${enc(run.id)}/continue`, { selection, confirm: true }); await loadChat(); }
+          catch (e) { alert(e.message); button.disabled = false; }
+        };
+        b.append(button);
+      }
       for (const fn of hooks.botMessage) { try { fn(run, b); } catch (e) { console.error(e); } }
     }
     box.append(b);
@@ -760,6 +790,7 @@ $('send').onclick = async () => {
     $('send').disabled = false; return;
   }
   const body = { text };
+  const selection = messagePicker?.value(); if (selection) body.selection = selection;
   if (replyTo) body.replyTo = replyTo;
   if ($('newses').checked) body.newSession = true;
   $('send').disabled = true; $('cerr').textContent = '';
