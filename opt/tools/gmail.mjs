@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const SOCKET_TIMEOUT = 30_000;
-const ACTIONS = ['trash', 'archive', 'important', 'read'];
+const ACTIONS = ['trash', 'archive', 'important', 'read', 'inbox'];
 const MAX_BODY_TEXT = 20_000;
 const MAX_ATTACH_TEXT = 40_000;
 const JSON_LIMIT = 60_000;
@@ -46,7 +46,7 @@ export function parseUids(text) {
 
 export function validate(cmd, opts, stdin = '') {
   const allowed = cmd === 'list' ? ['max', 'unread-only'] : cmd === 'search' ? ['query', 'max'] : cmd === 'get' ? ['uid'] : cmd === 'attachment' ? ['uid', 'index', 'offset'] : ACTIONS.includes(cmd) ? [] : null;
-  if (!allowed) throw new Error('usage: gmail.mjs list|search|get|attachment|trash|archive|important|read ...');
+  if (!allowed) throw new Error('usage: gmail.mjs list|search|get|attachment|trash|archive|important|read|inbox ...');
   for (const k of Object.keys(opts)) if (!allowed.includes(k)) throw new Error(`unknown option --${k}`);
   if (cmd === 'list') {
     if (!/^[0-9]{1,3}$/.test(opts.max ?? '') || +opts.max < 1 || +opts.max > 100) throw new Error('bad --max (1-100)');
@@ -705,6 +705,7 @@ async function act(imap, cmd, uids) {
 
 async function actIn(imap, cmd, set, inAll) {
   if (cmd === 'trash') await move(imap, set, 'Trash');
+  else if (cmd === 'inbox') { if (inAll) await imap.cmd(`UID STORE ${set} +X-GM-LABELS (\\Inbox)`); } // Inbox uids are there already
   else if (cmd === 'archive') {
     await imap.cmd(`UID STORE ${set} +FLAGS.SILENT (\\Seen)`);
     // from Inbox: Gmail ignores removing the selected mailbox's \Inbox label, moving to All Mail is the documented archive;

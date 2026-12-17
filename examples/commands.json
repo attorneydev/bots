@@ -450,6 +450,13 @@
     "stdin": true,
     "timeoutSec": 120
   },
+  "gmail-inbox": {
+    "argv": ["/usr/bin/node", "/opt/bots/current/tools/gmail.mjs", "inbox"],
+    "secrets": { "GMAIL_PASSWORD": "shared:gmail-password" },
+    "env": { "GMAIL_USER": "<set by operator>" },
+    "stdin": true,
+    "timeoutSec": 120
+  },
   "gmail-archive": {
     "argv": ["/usr/bin/node", "/opt/bots/current/tools/gmail.mjs", "archive"],
     "secrets": { "GMAIL_PASSWORD": "shared:gmail-password" },

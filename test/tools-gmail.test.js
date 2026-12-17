@@ -239,6 +239,9 @@ test('end to end: list, actions, login failure, nothing sensitive leaked', async
     await run(['archive'], env, { stdin: 'a7' });
     assert.ok(s.log.includes('UID STORE 7 -X-GM-LABELS (\\Inbox)') && !s.log.some(l => /^UID MOVE/.test(l)));
     s.log.length = 0;
+    assert.deepEqual(JSON.parse((await run(['inbox'], env, { stdin: '12 a7,a8' })).stdout), { ok: true, count: 3 });
+    assert.deepEqual(s.log.filter(l => /^UID /.test(l)), ['UID STORE 7,8 +X-GM-LABELS (\\Inbox)']); // back to the Inbox; 12 is there already
+    s.log.length = 0;
     await run(['important'], env, { stdin: 'a7' });
     assert.ok(s.log.includes('UID STORE 7 +FLAGS.SILENT (\\Seen \\Flagged)'));
 
