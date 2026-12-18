@@ -15,6 +15,17 @@ with one place to see runs, notifications and schedules, and a vault so bots use
 
 <p align="center"><img src="docs/screenshots/desktop.png" width="780" alt="The web app on a desktop: bot list on the left, chat on the right"></p>
 
+Chats are not tied to one model: the composer's model picker (provider rail, search, favorites, reasoning effort) can
+switch a running conversation from Claude to a ChatGPT subscription, for example when Claude hits its limit. The next turn
+starts a fresh session on the new provider with the bot's instructions and the conversation handed over, and the chat shows
+a context handoff notice. Claude stays the default and the only provider with tools; ChatGPT turns are text-only and run in
+an isolated worker.
+
+<p align="center">
+  <img src="docs/screenshots/handoff.png" width="250" alt="Phone chat with a 'Context handed off Opus → 6.2 Sol' notice and a pending handoff above the composer">
+  <img src="docs/screenshots/picker.png" width="520" alt="Desktop model picker: provider rail with Claude, ChatGPT and OpenCode, model list, and a Reasoning column">
+</p>
+
 <p align="center"><sub>Demo data. The same web app runs on a phone (installable PWA with push notifications) and on a desktop.</sub></p>
 
 Using Claude this way is subject to Anthropic's usage policy for automated use; read
