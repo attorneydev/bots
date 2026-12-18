@@ -180,7 +180,7 @@ button.menu-item svg { color:var(--faint); }
 .bubble.bot th, .bubble.bot td { border-color:#4F4F4F; }
 .bubble.bot th, .bubble.bot td, .txt th, .txt td { border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; overflow-wrap:normal; word-break:normal; min-width:6em; max-width:16em; }
 .bubble.bot a, .txt a { color:var(--acc-t); }
-.composer { position:relative; padding:4px 10px 10px; background:var(--bg); display:flex; flex-direction:column; gap:4px; }
+.composer { position:relative; padding:4px max(10px, env(safe-area-inset-right)) 10px max(10px, env(safe-area-inset-left)); background:var(--bg); display:flex; flex-direction:column; gap:4px; }
 .mention-pop { display:flex; flex-direction:column; max-height:40vh; overflow-y:auto; background:var(--bg); border:1px solid var(--line); border-radius:12px; }
 .mention-pop[hidden] { display:none; }
 .mention-item { display:flex; align-items:center; gap:10px; min-height:44px; padding:4px 12px; cursor:pointer; }
@@ -195,15 +195,28 @@ button.menu-item svg { color:var(--faint); }
 .toggle input:checked + span { background:var(--acc-bg); border-color:var(--acc-t); color:var(--fg); }
 .toggle input:focus-visible + span { outline:2px solid var(--acc-t); outline-offset:2px; }
 #chip { align-self:flex-start; color:var(--acc-t); }
-.send { display:flex; align-items:center; gap:6px; }
-.send .round { width:40px; height:40px; min-height:40px; }
-/* 15px stays unzoomed on iOS only because the viewport has maximum-scale=1 */
-.send textarea { flex:1; min-width:0; min-height:40px; max-height:160px; padding:9px 14px; border:0; border-radius:20px; background:var(--surface); font-size:15px; line-height:1.35; resize:none; overflow-y:auto; field-sizing:content; }
-.send textarea:focus-visible { outline:none; }
+/* One rounded composer field, like T3 Code: compact single row when it fits; on phones
+   the empty resting field stays one row and expands to an editor row above its controls
+   on focus, typing, listening or while a run can be stopped. */
+.send { position:relative; display:grid; grid-template-columns:auto minmax(0,1fr) auto; grid-template-areas:"attach text actions";
+  align-items:end; gap:4px; min-width:0; padding:6px; background:var(--surface); border:1px solid var(--line); border-radius:22px; transition:border-color .15s; }
+.send:focus-within { border-color:var(--seg); }
+#attach { grid-area:attach; }
+#text { grid-area:text; }
+.composer-actions { grid-area:actions; display:flex; align-items:center; justify-content:flex-end; gap:2px; min-width:0; }
+.send .round { width:38px; height:38px; min-height:38px; padding:0; flex:none; }
+.send .round.ghost { background:transparent; border-color:transparent; color:var(--mut); }
+.send .round.ghost:hover { background:var(--acc-bg); color:var(--fg); }
+.send .round.danger { width:38px; height:38px; min-height:38px; padding:0; }
+.send .round.pri { width:38px; height:38px; min-height:38px; padding:0; }
+/* 16px stays unzoomed on iOS and matches T3's rounded field */
+.send textarea { grid-area:text; width:100%; flex:none; min-width:0; min-height:40px; max-height:160px; max-height:min(160px, calc(var(--vvh, 100vh) * .3));
+  margin:0; padding:9px 6px; border:0; border-radius:0; background:transparent; color:var(--fg); font:inherit; font-size:16px; line-height:22px; resize:none; overflow-y:auto; field-sizing:content; }
+.send textarea:focus-visible { outline:none; border:0; }
 /* listening mode: the field is read-only (no keyboard), attach and send step aside, the mic turns into "Done", a level meter shows it hears you */
 .send.listening #attach, .send.listening #send { display:none; }
 .send.listening textarea { cursor:default; }
-.send.listening #mic { width:auto; border-radius:20px; padding:0 16px; gap:6px; font-size:14px; font-weight:600; }
+.send.listening #mic { width:auto; border-radius:20px; padding:0 16px; gap:6px; border:1px solid var(--line); background:var(--acc-bg); color:var(--fg); font-size:14px; font-weight:600; }
 .send.listening #mic.rec svg { display:none; }
 .send.listening #mic.rec::after { content:'Done'; }
 .listen { display:flex; align-items:center; gap:10px; padding:2px 6px; color:var(--mut); font-size:13px; }
@@ -439,8 +452,8 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .composer { container-type:inline-size; }
 #chatmodel { flex:none; min-width:0; max-width:none; }
 #chatmodel:empty { display:none; }
-.send #chatmodel { margin:0; max-width:none; flex:none; }
-#chatmodel .model-trigger { max-width:170px; }
+.send #chatmodel { margin:0; max-width:170px; flex:0 1 auto; min-width:0; }
+#chatmodel .model-trigger { max-width:100%; }
 
 .model-trigger { display:inline-flex; align-items:center; justify-content:flex-start; gap:6px; min-height:32px; max-width:100%; min-width:0;
   padding:0 8px; border:0; border-radius:8px; background:transparent; color:var(--mut); font-size:13px; font-weight:500; text-align:left; white-space:nowrap; }
@@ -452,10 +465,34 @@ button.tab.on { background:var(--acc-bg); color:var(--fg); }
 .model-trigger:hover .model-trigger-suffix, .model-trigger[aria-expanded=true] .model-trigger-suffix { color:var(--mut); }
 .model-trigger-empty .model-trigger-label { color:var(--mut); }
 @media (pointer:coarse) { .send .model-trigger { min-height:40px; } }
-@media (max-width:380px) {
-  #chatmodel .model-trigger { max-width:132px; padding:0 4px; gap:5px; }
-  .send #chatmodel .model-trigger-label { max-width:64px; }
+
+/* Phone composer: at rest it is one rounded field; a focused or non-empty draft,
+   listening, an active Stop, or an open model picker expands the editor above the controls. */
+@container (max-width: 519px) {
+  .send #chatmodel { margin-right:0; max-width:104px; }
+  .send #chatmodel .model-trigger { padding:0 4px; gap:4px; font-size:12px; }
   .send #chatmodel .model-trigger-suffix { display:none; }
+  .send.expanded:not(.listening), .send:has(#chatmodel [aria-expanded="true"]):not(.listening) {
+    grid-template-columns:auto minmax(0,1fr);
+    grid-template-areas:"text text" "attach actions";
+  }
+  .send.expanded #chatmodel, .send:has(#chatmodel [aria-expanded="true"]) #chatmodel { margin-right:auto; max-width:170px; }
+  .send.expanded #chatmodel .model-trigger, .send:has(#chatmodel [aria-expanded="true"]) #chatmodel .model-trigger {
+    padding:0 8px; gap:6px; font-size:13px;
+  }
+  .send.expanded #chatmodel .model-trigger-suffix, .send:has(#chatmodel [aria-expanded="true"]) #chatmodel .model-trigger-suffix { display:inline; }
+  .send.listening { grid-template-columns:minmax(0,1fr); grid-template-areas:"text" "actions"; }
+  .send.listening #chatmodel { margin-right:auto; max-width:170px; }
+  .send.listening .composer-actions { justify-content:flex-end; }
+}
+@container (max-width: 349px) {
+  .send, .send:not(.expanded) { grid-template-columns:auto minmax(0,1fr); grid-template-areas:"text text" "attach actions"; }
+  .send #chatmodel { margin-right:auto; max-width:170px; }
+  .send #chatmodel .model-trigger { padding:0 8px; gap:6px; font-size:13px; }
+  .send #chatmodel .model-trigger-suffix { display:inline; }
+  .send.listening { grid-template-columns:minmax(0,1fr); grid-template-areas:"text" "actions"; }
+  .send.listening #chatmodel { margin-right:auto; max-width:170px; }
+  .send.listening .composer-actions { justify-content:flex-end; }
 }
 
 .profile-models { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }

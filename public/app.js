@@ -612,6 +612,7 @@ function renderChat(d) {
   if (live) stream(active, live); else closeStream();
   ticker();
   $('stop').hidden = !active; $('stop').onclick = active ? () => api(`/runs/${enc(active.bot)}/${enc(active.id)}/stop`, {}).catch(e => alert(e.message)) : null;
+  syncSendExpand();
   for (const bub of box.querySelectorAll('.bubble:not(.live)')) hug(bub);
   if (restoreTop != null && runs.length) { box.scrollTop = restoreTop; restoreTop = null; }
   else if (atEnd || forceEnd) box.scrollTop = box.scrollHeight;
@@ -656,8 +657,16 @@ function fit() {
   const t = $('text'); if (nativeGrow || !t.clientWidth) return;
   t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; // the browser keeps the caret in view
 }
-function grow() { fit(); mShow(); saveDraftSoon(); } // mShow: a cleared field closes the @ list
+function syncSendExpand() {
+  const s = document.querySelector('.send'); if (!s) return;
+  const t = $('text');
+  if (document.activeElement === t || t.value.trim() !== '' || s.classList.contains('listening') || !$('stop').hidden) s.classList.add('expanded');
+  else if (!s.contains(document.activeElement)) s.classList.remove('expanded'); // don't collapse under a tap on a control
+}
+function grow() { fit(); syncSendExpand(); mShow(); saveDraftSoon(); } // mShow: a cleared field closes the @ list
 for (const ev of ['input', 'change', 'focus', 'compositionend']) $('text').addEventListener(ev, grow);
+document.addEventListener('focusin', () => syncSendExpand());
+document.addEventListener('focusout', () => setTimeout(syncSendExpand, 0));
 let lastW = 0; new ResizeObserver(() => { const w = $('text').clientWidth; if (w !== lastW) { lastW = w; fit(); } }).observe($('text')); // opening the sheet, rotation, mic/attach hiding
 // Keyboard (iOS pans the page): pin #chat to the visual viewport so the header stays on screen and the composer sits on the keyboard.
 function fitVV(vv = window.visualViewport) {
@@ -686,6 +695,7 @@ const dict = createDictation({
     const t = $('text'); t.readOnly = on; if (on) t.blur();
     document.querySelector('.send').classList.toggle('listening', on);
     $('listen').hidden = !on; $('listenmsg').textContent = st === 'busy' ? 'Finishing…' : 'Listening…';
+    syncSendExpand();
   },
   onError: (msg) => { $('cerr').textContent = 'Dictation: ' + msg; },
 });
@@ -705,7 +715,7 @@ function openChat(name) {
   chatGeneration++; resetProviderPicker();
   cur = name; replyTo = null; editId = null; lastSig = null; drawn = new Set(); showChip(); const shown = state?.bots.find(x => x.name === name)?.displayName || name; $('ctitle').textContent = shown; $('ctitle').dataset.name = name; paintAvatar($('cav'), shown); $('cstat').replaceChildren();
   let d = ''; try { d = localStorage.getItem(draftKey(name)) || ''; } catch { /* blocked */ }
-  $('text').value = d; grow(); $('newses').checked = false; $('cerr').textContent = ''; files = []; showFiles();
+  $('text').value = d; grow(); syncSendExpand(); $('newses').checked = false; $('cerr').textContent = ''; files = []; showFiles();
   $('msgs').replaceChildren(); $('chat').classList.add('open'); requestAnimationFrame(() => { fit(); fitVV(); }); presence();
   loadChat(); if (state) renderList();
   clearInterval(chatTimer); chatTimer = setInterval(() => { if (cur && !es && !document.hidden) loadChat(); }, 10000);

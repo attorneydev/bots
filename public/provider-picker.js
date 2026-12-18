@@ -192,14 +192,15 @@ export function picker(entries, initial = null, empty = 'Bot default', {
       return Math.min(346, 44 + Math.max(1, count) * 32 + 12);
     }));
     const rect = root.getBoundingClientRect();
-    const spaceAbove = rect.top - y - 8;
-    const spaceBelow = y + height - rect.bottom - 8;
+    const anchorRect = (docked ? root.closest('.send') ?? root : root).getBoundingClientRect();
+    const spaceAbove = anchorRect.top - y - 8;
+    const spaceBelow = y + height - anchorRect.bottom - 8;
     const preferAbove = spaceAbove >= Math.min(naturalHeight, 220) || spaceAbove >= spaceBelow;
     const maxHeight = Math.max(140, Math.min(346, preferAbove ? spaceAbove : spaceBelow));
     dialog.style.maxHeight = `${maxHeight}px`;
     dialog.style.height = `${Math.min(naturalHeight, maxHeight)}px`;
     const panelHeight = dialog.getBoundingClientRect().height;
-    const top = preferAbove ? rect.top - panelHeight - 6 : rect.bottom + 6;
+    const top = preferAbove ? anchorRect.top - panelHeight - 6 : anchorRect.bottom + 6;
     dialog.style.top = `${Math.max(y + 8, Math.min(top, y + height - panelHeight - 8))}px`;
     if (narrow) {
       // On phones still anchored above the composer, centred when it fits.
