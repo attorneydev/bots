@@ -1,11 +1,11 @@
 # bots
 
-File-defined Claude bots for a Linux server you own. Each bot is a directory with a `bot.json` and a `CLAUDE.md`; the
-server runs it as `claude -p` under its own Linux user in a transient systemd unit, on a schedule or on demand, with a small
-web app (PWA) and an API. Zero dependencies, Node >= 22.
+File-defined AI agent bots for a Linux server you own. Each bot is a directory with a `bot.json` and a `CLAUDE.md`; the
+server runs it under its own Linux user in a transient systemd unit, on a schedule or on demand, with a small web app (PWA)
+and an API. Zero dependencies, Node >= 22.
 
-Why: unattended Claude agents on a home server or VPS, each isolated from the others and from the rest of the machine,
-with one place to see runs, notifications and schedules, and a vault so bots use credentials without ever reading them.
+Why: unattended agents on a home server or VPS, each isolated from the others and from the rest of the machine, with one
+place to see runs, notifications and schedules, and a vault so bots use credentials without ever reading them.
 
 <p align="center">
   <img src="docs/screenshots/list.png" width="250" alt="Bot list grouped by project, with the latest message and next scheduled run of each bot">
@@ -15,11 +15,20 @@ with one place to see runs, notifications and schedules, and a vault so bots use
 
 <p align="center"><img src="docs/screenshots/desktop.png" width="780" alt="The web app on a desktop: bot list on the left, chat on the right"></p>
 
-Chats are not tied to one model: the composer's model picker (provider rail, search, favorites, reasoning effort) can
-switch a running conversation from Claude to a ChatGPT subscription, for example when Claude hits its limit. The next turn
-starts a fresh session on the new provider with the bot's instructions and the conversation handed over, and the chat shows
-a context handoff notice. Claude stays the default and the only provider with tools; ChatGPT turns are text-only and run in
-an isolated worker.
+Chats are not tied to one model. The composer's model picker (provider rail, search, favorites, reasoning effort) can
+switch a running conversation between providers, for example from Claude to a ChatGPT subscription when Claude hits its
+limit. The next turn starts a fresh session on the new provider with the bot's instructions and a bounded copy of the
+conversation, and the chat shows a context handoff notice; a reply can switch providers too.
+
+- **Claude** is the default and the only provider with tools. It runs `claude -p` in each bot's sandbox, supports model,
+  effort and native Claude fallback, and handles scheduled runs.
+- **ChatGPT plan** is optional. In the model picker choose **Continue with ChatGPT** in a browser on the Bots host after
+  turning off **Improve the model for everyone** in ChatGPT Data controls. Bots keeps the authorization server-side and
+  discovers the account's models and reasoning levels. ChatGPT turns carry text instructions and portable history but have
+  no tools or project mounts; on Ops and SRE bots they are available for operator chat turns and explicit continuations.
+- **OpenCode** has a provider entry in the catalog and rail, but the configured `opencode-go/deepseek-v4.1-flash` route is
+  disabled as `region_restricted`. Disabled entries stay visible in the picker with their block reason and cannot run,
+  fall back, or receive context until an approved route is configured.
 
 <p align="center">
   <img src="docs/screenshots/handoff.png" width="250" alt="Phone chat with a 'Context handed off Opus → 6.2 Sol' notice and a pending handoff above the composer">
@@ -43,6 +52,7 @@ bin/bots-secrets claude-token   # as your normal user; paste the output of `clau
 
 Then open `http://127.0.0.1:8787` (or your Tailscale URL), tap "New bot", or run
 `bin/bots-admin create mybot --description "what it does"`. `sudo ./install.sh --dry-run` prints every action first.
+To add ChatGPT-plan turns later, open a chat's model picker and use **Continue with ChatGPT** in a browser on the host.
 
 ## Set it up with an AI agent
 
@@ -69,6 +79,7 @@ are in [docs/prompts.md](docs/prompts.md).
 - Optional: Tailscale (remote access; without it the app stays on `127.0.0.1`), `rsync` (project mirrors), `jq` (metrics),
   `gpg` (offsite backups), `poppler-utils` (`pdftotext` for Gmail PDF attachments)
 - The Claude Code CLI; the installer fetches it with Anthropic's installer unless `--no-claude-install`
+- Optional: a ChatGPT plan connection from the model picker for text-only turns on Ops and SRE chats
 
 ## Concepts
 
@@ -116,6 +127,8 @@ Guardrails, not a sandbox: a determined bot with Bash may find ways around them.
   login. Expose it only through `tailscale serve`; never open the port
 - secrets live in a vault bots cannot read; they reach a command only through `secret-run`
 - the installer and AGENTS.md never ask for or handle the Claude token; the human stores it
+- ChatGPT plan authorization is kept in a server-only record; ChatGPT turns run in an isolated text-only worker with no
+  tools, workspace, connectors or project mounts
 
 Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
@@ -176,7 +189,7 @@ Restore, rollback, `ship.sh` and monitoring details: [docs/operations.md](docs/o
 
 ## Development
 
-`npm test` runs the suite (`node --test`, about 400 tests, no network, no real Claude). `BOTS_LIVE=1 test/live.sh` is an
+`npm test` runs the suite (`node --test`, 534 tests, no network, no real Claude). `BOTS_LIVE=1 test/live.sh` is an
 end-to-end test against real Claude. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
