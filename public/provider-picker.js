@@ -62,7 +62,8 @@ export function picker(entries, initial = null, empty = 'Bot default', {
   allowEmpty = false, docked = false, preset = null,
 } = {}) {
   const allEntries = Array.isArray(entries) ? entries : [];
-  const usable = forPreset(allEntries, preset);
+  const canConnectChatGPT = docked || preset === 'draft';
+  const usable = forPreset(allEntries, preset).filter(p => p.login !== 'chatgpt' || canConnectChatGPT);
   const id = `model-picker-${++nextId}`;
   const root = el('button', 'model-trigger');
   root.type = 'button';
@@ -405,15 +406,15 @@ export function picker(entries, initial = null, empty = 'Bot default', {
     if (tab === 'anthropic') return 'No models found';
     const title = vendorName(tab);
     const configured = allEntries.filter(p => p.vendor === tab);
-    if (tab === 'openai' && preset === 'draft' && !configured.length) {
+    if (tab === 'openai' && canConnectChatGPT && !configured.length) {
       return 'Connect your ChatGPT plan from a browser on the Bots host.';
     }
     if (configured.length && configured.every(p => p.status === 'region_restricted')) {
       return `${title} models configured here are blocked by the Europe and US region policy.`;
     }
     if (configured.length && configured.every(p => p.status === 'tool_isolation_unavailable')) {
-      return preset === 'draft' ? 'Connect your ChatGPT plan from a browser on the Bots host.'
-        : 'ChatGPT is available for draft bots.';
+      return canConnectChatGPT ? 'Connect your ChatGPT plan from a browser on the Bots host.'
+        : 'Choose ChatGPT in the chat composer for a text-only turn.';
     }
     if (!configured.length || configured.every(p => p.enabled === false)) return `${title} is not connected in Bots.`;
     if (configured.every(p => Array.isArray(p.presets) && p.presets.length && !p.presets.includes(preset))) {
@@ -456,7 +457,7 @@ export function picker(entries, initial = null, empty = 'Bot default', {
       }
     }
     const codex = allEntries.find(p => p.id === 'codex');
-    connectChatGPT.hidden = searching || tab !== 'openai' || preset !== 'draft'
+    connectChatGPT.hidden = searching || tab !== 'openai' || !canConnectChatGPT
       || (codex && codex.login !== 'chatgpt' && codex.status !== 'tool_isolation_unavailable');
     connectChatGPT.textContent = codex?.login === 'chatgpt' ? 'Reconnect ChatGPT' : 'Continue with ChatGPT';
     if (!rows.length) {

@@ -961,3 +961,46 @@ test('@mention context goes to claude, not to the bubble; a gone retry keeps it'
   assert.equal(file(retry.id), file(a.run.id));
   await t.idleDone();
 });
+
+test('ChatGPT plan can continue an SRE chat with a dynamic identity and no bot mounts', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'chatgpt-sre-'));
+  const t = mk({ tmp, cfgOverrides: { current: path.join(tmp, 'opt') }, bots: { alpha: { preset: 'sre' } } });
+  fs.writeFileSync(path.join(t.cfg.home, 'alpha', 'CLAUDE.md'), 'SRE instructions');
+  fs.mkdirSync(t.cfg.current);
+  fs.writeFileSync(path.join(t.cfg.current, 'inference-worker.mjs'), '');
+  const dir = path.join(t.cfg.serverDir, 'chatgpt-plan');
+  fs.mkdirSync(dir);
+  const server = net.createServer();
+  server.listen(path.join(dir, 'inference.sock'));
+  await once(server, 'listening');
+  try {
+    fs.writeFileSync(t.cfg.providersFile, JSON.stringify({
+      codex: { vendor: 'openai', driver: 'inference-broker', quotaPoolId: 'codex-chatgpt',
+        enabled: true, models: ['gpt-fixture'], launch: { transport: 'chatgpt-plan' } },
+    }));
+    t.engine.reload();
+    const selection = { providerId: 'codex', model: 'gpt-fixture' };
+    assert.deepEqual(t.engine.providers().find(p => p.id === 'codex').presets, ['draft', 'ops', 'sre']);
+    assert.equal(t.engine.submit('alpha', { prompt: 'automated', selection }).reason, 'provider_unavailable');
+    const original = t.engine.submit('alpha', { prompt: 'A prior SRE question', manualChat: true });
+    await until(() => t.started.length === 1);
+    await t.finish(0);
+    await until(() => t.status('alpha', original.run.id) === 'done');
+    const switched = t.engine.submit('alpha', { prompt: 'Continue on GPT', manualChat: true, selection });
+    assert.ok(switched.ok);
+    assert.equal(switched.run.conversationId, original.run.conversationId);
+    await until(() => t.started.length === 2);
+    const args = t.started[1].args;
+    for (const arg of ['DynamicUser=yes', 'WorkingDirectory=/', 'PrivateNetwork=yes', 'RestrictAddressFamilies=AF_UNIX']) {
+      assert.ok(args.includes(arg), arg);
+    }
+    assert.ok(!args.some(arg => /^(?:--uid|--gid|BindPaths|ReadWritePaths)=/.test(arg)));
+    const credentials = args.filter(arg => arg.startsWith('LoadCredential='));
+    assert.deepEqual(credentials, [`LoadCredential=system.md:${t.cfg.ctlDir}/alpha/chatgpt.md`]);
+    const prompt = args.find(arg => arg.startsWith('StandardInput=file:')).slice('StandardInput=file:'.length);
+    assert.match(fs.readFileSync(prompt, 'utf8'), /A prior SRE question/);
+    await t.finish(1);
+    await until(() => t.status('alpha', switched.run.id) === 'done');
+    assert.equal(t.engine.submit('alpha', { prompt: 'automated' }).run.selection.providerId, 'claude');
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});

@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { open } from 'node:fs/promises';
+import path from 'node:path';
 
 const LIMIT = 1024 * 1024;
 const TIMEOUT = 120000;
@@ -23,7 +24,7 @@ function retryAfter(value) {
 async function main() {
   const [socketPath, systemPath, model, ...extra] = process.argv.slice(2);
   if (!socketPath || !systemPath || !model || extra.length || model.length > 1024) throw Error();
-  const file = await open(systemPath, 'r');
+  const file = await open(systemPath === '-' ? path.join(process.env.CREDENTIALS_DIRECTORY, 'system.md') : systemPath, 'r');
   let system;
   try {
     const buffer = Buffer.alloc(LIMIT + 1);
