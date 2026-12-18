@@ -77,6 +77,7 @@ test('ChatGPT sign-in needs opt-out confirmation and a matching localhost callba
   const url = new URL(authorization.searchParams.get('redirect_uri'));
   const req = { method: 'GET', headers: { host: url.host }, socket: { remoteAddress: '127.0.0.1' } };
   url.searchParams.set('code', 'inert-test-code');
+  url.searchParams.set('client_id', 'oaiapp_fixture');
   await feature.loopback({ req, url, send });
   assert.equal(reply.status, 400);
   assert.equal(requests, 0);
