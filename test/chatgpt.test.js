@@ -88,3 +88,21 @@ test('ChatGPT sign-in needs opt-out confirmation and a matching localhost callba
   await feature.loopback({ req, url, send });
   assert.equal(requests, 1);
 });
+
+test('ChatGPT plan turns carry a validated reasoning effort to the upstream request', async () => {
+  const { validateSelection } = await import('../lib/providers.js');
+  const catalog = { codex: { vendor: 'openai', driver: 'inference-broker', quotaPoolId: 'codex-chatgpt', enabled: true,
+    models: ['gpt-6.2-sol'], launch: { transport: 'chatgpt-plan' } } };
+  const sel = { providerId: 'codex', model: 'gpt-6.2-sol', options: { effort: 'high' } };
+  assert.deepEqual(validateSelection(sel, catalog), sel);
+  assert.throws(() => validateSelection({ ...sel, options: { effort: 'max' } }, catalog), /options/);
+  assert.throws(() => validateSelection({ ...sel, options: { effort: 'low', fallbackModel: 'x' } }, catalog), /options/);
+  let body;
+  const fake = async (url, options) => {
+    body = JSON.parse(options.body);
+    return new Response('data: ' + JSON.stringify({ type: 'response.output_text.delta', delta: 'ok' }) + '\n\n'
+      + 'data: ' + JSON.stringify({ type: 'response.completed' }) + '\n\n');
+  };
+  await planCompletion(fake, 't', 'gpt-6.2-sol', [{ role: 'system', content: 's' }, { role: 'user', content: 'u' }], undefined, 'high');
+  assert.deepEqual(body.reasoning, { effort: 'high' });
+});

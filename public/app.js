@@ -1,9 +1,19 @@
 import { renderMarkdown } from './md.js';
 import { $, el, api, enc, when, hooks, nav, icon, avatar, paintAvatar, menu, sheet } from './core.js';
 import { createDictation } from './dictate.js';
-import { catalog, picker } from './provider-picker.js';
+import { catalog, picker, selectionChip } from './provider-picker.js';
 
-let messagePicker = null, pickerBot = null, pickerGeneration = 0, chatGeneration = 0;
+let messagePicker = null, pickerBot = null, pickerGeneration = 0, chatGeneration = 0, pickerEntries = [], chatBot = null;
+const botDefault = bot => bot.activeSelection ?? bot.primary ?? { providerId: 'claude', model: bot.model ?? 'opus',
+  options: { effort: bot.effort ?? 'medium', ...(bot.fallbackModel ? { fallbackModel: bot.fallbackModel } : {}) } };
+const arrow = (from, to) => [selectionChip(pickerEntries, from), el('span', 'handoff-arrow', '→'), selectionChip(pickerEntries, to)];
+// T3 Code's notice: the next message goes to another provider, so the conversation is handed over to it.
+function showHandoff() {
+  const box = $('handoff'), from = chatBot?.sessionSelection;
+  const to = chatBot && (messagePicker?.value() ?? botDefault(chatBot));
+  box.hidden = !from || !to || $('newses').checked || from.providerId === to.providerId;
+  if (!box.hidden) box.replaceChildren(el('span', 'handoff-icon', '⇄'), el('span', 'handoff-text', 'Context handoff pending'), ...arrow(from, to));
+}
 function resetProviderPicker() {
   pickerGeneration++;
   pickerBot = null;
@@ -12,8 +22,7 @@ function resetProviderPicker() {
 }
 function loadProviderPicker(bot) {
   const key = `${bot.name}:${bot.preset}`;
-  const defaultSelection = bot.activeSelection ?? bot.primary ?? { providerId: 'claude', model: bot.model ?? 'opus',
-    options: { effort: bot.effort ?? 'medium', ...(bot.fallbackModel ? { fallbackModel: bot.fallbackModel } : {}) } };
+  const defaultSelection = botDefault(bot);
   if (pickerBot === key) { messagePicker?.setDefault(defaultSelection); return; }
   resetProviderPicker();
   pickerBot = key;
@@ -21,8 +30,10 @@ function loadProviderPicker(bot) {
   catalog().then(entries => {
     if (cur !== bot.name || generation !== pickerGeneration) return;
     if (!entries?.length) { pickerBot = null; return; }
-    messagePicker = picker(entries, null, 'Bot default', { defaultSelection, docked: true, preset: bot.preset });
+    pickerEntries = entries;
+    messagePicker = picker(entries, null, 'Bot default', { defaultSelection, docked: true, preset: bot.preset, onChange: showHandoff });
     $('chatmodel').replaceChildren(messagePicker.root);
+    showHandoff();
   });
 }
 
@@ -548,6 +559,7 @@ function newCommandCard(bot, r, { card, head, body, acts, err }) {
 
 function renderChat(d) {
   markSeen(d.bot);
+  chatBot = d.bot; showHandoff();
   $('ctitle').textContent = d.bot.displayName || d.bot.name; $('ctitle').dataset.name = d.bot.name; paintAvatar($('cav'), d.bot.displayName || d.bot.name);
   const busy = d.bot.status === 'running' || d.bot.status === 'queued';
   $('cstat').className = 'stat ' + (busy ? 'run' : 'mut');
@@ -561,9 +573,15 @@ function renderChat(d) {
   // the builder is one bot per session: "+" starts a fresh one and only that session's messages show
   const since = d.bot.name === 'builder' ? localStorage.getItem('bots.builderSince') || '' : '';
   const runs = d.runs.filter(r => r.createdAt >= since).sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
-  let active = null, live = null, prevDay = null;
+  let active = null, live = null, prevDay = null, prevSelection = null;
   for (const run of runs) {
     if (dayKey(run.createdAt) !== prevDay) { prevDay = dayKey(run.createdAt); box.append(el('div', 'day', dayLabel(run.createdAt))); }
+    if (run.handoff && run.selection) {
+      const note = el('div', 'handoff done');
+      note.append(el('span', 'handoff-icon', '⇄'), el('span', 'handoff-text', 'Context handed off'), ...(prevSelection ? arrow(prevSelection, run.selection) : [selectionChip(pickerEntries, run.selection)]));
+      box.append(note);
+    }
+    if (run.selection) prevSelection = run.selection;
     const fresh = drawn.has(run.id) ? '' : ' new';
     drawn.add(run.id);
     const me = el('div', 'turn me' + fresh);
@@ -797,6 +815,7 @@ $('text').addEventListener('keydown', e => {
 });
 $('text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!$('send').disabled) $('send').click(); } });
 $('send').addEventListener('pointerdown', e => e.preventDefault()); // keep focus in the textarea: the keyboard stays open and the tap is not lost to the layout shift
+$('newses').addEventListener('change', showHandoff);
 $('send').onclick = async () => {
   if (dict.state() !== 'idle') { $('cerr').textContent = 'Dictation is still running: tap the mic to finish it first.'; return; }
   if (files.some(f => !f.path)) { $('cerr').textContent = 'Still uploading…'; return; }

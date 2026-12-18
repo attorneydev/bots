@@ -27,14 +27,15 @@ export function createInferenceServer({ allows, complete, parallel = Infinity })
     try { body = await jsonBody(req); } catch { return reply(400, { error: 'invalid request' }); }
     if (!allows(body?.model) || !Array.isArray(body.messages) || body.messages.length !== 2 ||
       body.messages[0]?.role !== 'system' || body.messages[1]?.role !== 'user' ||
-      body.messages.some(message => typeof message.content !== 'string')) return reply(400, { error: 'invalid request' });
+      body.messages.some(message => typeof message.content !== 'string') ||
+      (body.reasoning_effort !== undefined && !['low', 'medium', 'high', 'xhigh'].includes(body.reasoning_effort))) return reply(400, { error: 'invalid request' });
     if (active >= parallel) return reply(503, { error: 'inference broker busy' });
     active++;
     const abort = new AbortController();
     const timeout = setTimeout(() => abort.abort(), requestTimeout);
     res.on('close', () => abort.abort());
     try {
-      const { choice, status, retry } = await complete(body.model, body.messages.map(({ role, content }) => ({ role, content })), abort.signal);
+      const { choice, status, retry } = await complete(body.model, body.messages.map(({ role, content }) => ({ role, content })), abort.signal, body.reasoning_effort);
       if (status) return reply([401, 403, 429].includes(status) ? status : 502,
         { error: 'upstream inference failed' }, retry ? { 'retry-after': retry } : {});
       if (typeof choice?.message?.content !== 'string' || !['stop', 'length'].includes(choice.finish_reason)) {

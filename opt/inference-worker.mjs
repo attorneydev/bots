@@ -22,8 +22,8 @@ function retryAfter(value) {
   return Math.ceil(ms / 1000);
 }
 async function main() {
-  const [socketPath, systemPath, model, ...extra] = process.argv.slice(2);
-  if (!socketPath || !systemPath || !model || extra.length || model.length > 1024) throw Error();
+  const [socketPath, systemPath, model, effort, ...extra] = process.argv.slice(2);
+  if (!socketPath || !systemPath || !model || extra.length || model.length > 1024 || (effort !== undefined && !/^[a-z]{1,16}$/.test(effort))) throw Error();
   const file = await open(systemPath === '-' ? path.join(process.env.CREDENTIALS_DIRECTORY, 'system.md') : systemPath, 'r');
   let system;
   try {
@@ -39,7 +39,7 @@ async function main() {
     chunks.push(chunk);
   }
   const prompt = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
-  const body = JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }], stream: false });
+  const body = JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }], stream: false, ...(effort ? { reasoning_effort: effort } : {}) });
   const response = await new Promise((resolve, reject) => {
     const req = http.request({ socketPath, path: '/v1/chat/completions', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, res => {
       const parts = []; let length = 0;

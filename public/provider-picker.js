@@ -14,11 +14,15 @@ const VENDOR_ORDER = ['anthropic', 'openai', 'opencode'];
 const EFFORTS = [
   ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max'],
 ];
+const GPT_EFFORTS = EFFORTS.filter(([value]) => value !== 'max');
 const vendorName = value => BRANDS[value]?.label ?? value;
 const effortName = value => Object.fromEntries(EFFORTS)[value] ?? value;
 const modelName = value => ({
   opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable', opusplan: 'Opus Plan', default: 'Default',
-})[value] ?? value;
+})[value] ?? (/^gpt-/.test(value) ? value.slice(4).split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ') : value);
+// Reasoning levels a provider instance accepts: Claude all, ChatGPT plan without Max, others none.
+const effortsFor = (vendor, provider) => vendor === 'anthropic' || provider?.driver === 'claude' ? EFFORTS
+  : provider?.login === 'chatgpt' ? GPT_EFFORTS : null;
 const vendorForProvider = provider => provider?.vendor
   ?? ({ claude: 'anthropic', anthropic: 'anthropic', codex: 'openai', openai: 'openai', opencode: 'opencode' })[provider?.providerId ?? provider?.id];
 
@@ -42,6 +46,14 @@ function mark(vendor, size = 16) {
   return image;
 }
 
+// Provider mark + short model name, for the chat's context handoff notices.
+export function selectionChip(entries, value) {
+  const provider = (entries ?? []).find(p => p.id === value?.providerId);
+  const chip = el('span', 'handoff-model', modelName(value?.model ?? ''));
+  chip.prepend(mark(vendorForProvider(provider ?? value), 14));
+  return chip;
+}
+
 export async function catalog() {
   try {
     const data = await api('/providers');
@@ -59,7 +71,7 @@ export function forPreset(entries, preset) {
 // tab, favorites, and an optional docked reasoning column beside the list.
 export function picker(entries, initial = null, empty = 'Bot default', {
   label = 'Model', defaultSelection = null, unavailable = 'Unavailable',
-  allowEmpty = false, docked = false, preset = null,
+  allowEmpty = false, docked = false, preset = null, onChange = () => {},
 } = {}) {
   const allEntries = Array.isArray(entries) ? entries : [];
   const canConnectChatGPT = docked || preset === 'draft';
@@ -168,7 +180,7 @@ export function picker(entries, initial = null, empty = 'Bot default', {
     const vendor = value ? vendorOf(value) : null;
     markSlot.replaceChildren(value ? mark(vendor, 16) : icon('chip', 15));
     currentLabel.textContent = value ? modelName(value.model) : empty;
-    const effort = docked && value && (vendor === 'anthropic' || provider?.driver === 'claude')
+    const effort = docked && value && effortsFor(vendor, provider)
       ? effortName(value.options?.effort ?? 'medium') : '';
     suffix.textContent = effort;
     suffix.hidden = !effort;
@@ -244,6 +256,7 @@ export function picker(entries, initial = null, empty = 'Bot default', {
     else if (defaultModel?.providerId === value.providerId) selection = { ...defaultModel, ...value };
     else selection = value;
     showValue();
+    onChange(selection);
     if (docked) {
       render();
       requestAnimationFrame(() => focusEffort('levels'));
@@ -300,7 +313,8 @@ export function picker(entries, initial = null, empty = 'Bot default', {
     const provider = allEntries.find(p => p.id === value?.providerId);
     const vendor = value ? vendorOf(value) : null;
     const viewingSelection = tab === vendor || tab === 'favorites' || !!search.value.trim();
-    const show = !!value && viewingSelection && (vendor === 'anthropic' || provider?.driver === 'claude');
+    const levels = value ? effortsFor(vendor, provider) : null;
+    const show = !!levels && viewingSelection;
     effortColumn.hidden = !show;
     dialog.classList.toggle('model-dialog-effort-hidden', !show);
     if (!show) return;
@@ -310,7 +324,7 @@ export function picker(entries, initial = null, empty = 'Bot default', {
     group.setAttribute('role', 'radiogroup');
     group.setAttribute('aria-label', 'Reasoning');
     const selectedEffort = value.options?.effort ?? 'medium';
-    for (const [idLevel, name] of EFFORTS) {
+    for (const [idLevel, name] of levels) {
       const button = el('button', 'model-effort-row');
       button.type = 'button';
       button.setAttribute('role', 'radio');
@@ -325,6 +339,7 @@ export function picker(entries, initial = null, empty = 'Bot default', {
         const next = { ...value, options: { ...value.options, effort: idLevel } };
         selection = next;
         showValue();
+        onChange(selection);
         renderEffort();
         focusEffort();
       };
@@ -446,6 +461,11 @@ export function picker(entries, initial = null, empty = 'Bot default', {
       if (tab === 'anthropic' || tab === 'claude') rowFor({}, results, '', null);
     }
     for (const item of list) rowFor(item, results);
+    if (!searching && tab === 'openai' && !list.length && canConnectChatGPT) {
+      for (const model of allEntries.find(p => p.id === 'codex')?.models ?? []) {
+        rowFor({ providerId: 'codex', model, vendor: 'openai' }, results, 'Connect ChatGPT to use', { providerId: 'codex', model });
+      }
+    }
     const cur = currentValue();
     if (cur && !list.some(item => sameModel(item, cur)) && !(searching && !matchesAll({ provider: allEntries.find(p => p.id === cur.providerId), providerId: cur.providerId, vendor: vendorOf(cur), model: cur.model }, terms))) {
       const showCurrent = searching || tab === 'favorites' ? favorites.has(favoriteKey(cur)) || searching : tab === vendorOf(cur);
@@ -463,7 +483,7 @@ export function picker(entries, initial = null, empty = 'Bot default', {
     if (!rows.length) {
       noMatches.textContent = emptyMessage(searching);
       noMatches.hidden = false;
-      results.hidden = true;
+      results.hidden = !results.children.length;
     } else {
       noMatches.hidden = true;
       results.hidden = false;
