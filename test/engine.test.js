@@ -724,7 +724,8 @@ test('provider switching carries the conversation into a fresh session and keeps
     await t.finish(2);
     await until(() => t.status('alpha', third.run.id) === 'done');
 
-    const back = t.engine.submit('alpha', { prompt: 'Back to Claude', selection: { providerId: 'claude', model: 'sonnet' } });
+    const back = t.engine.submit('alpha', { prompt: 'Back to Claude', replyTo: third.run.id,
+      selection: { providerId: 'claude', model: 'sonnet' } });
     assert.ok(back.ok);
     assert.equal(back.run.resume, false);
     assert.equal(back.run.conversationId, first.run.conversationId);
