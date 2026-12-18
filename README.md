@@ -7,13 +7,9 @@ and an API. Zero dependencies, Node >= 22.
 Why: unattended agents on a home server or VPS, each isolated from the others and from the rest of the machine, with one
 place to see runs, notifications and schedules, and a vault so bots use credentials without ever reading them.
 
-<p align="center">
-  <img src="docs/screenshots/list.png" width="250" alt="Bot list grouped by project, with the latest message and next scheduled run of each bot">
-  <img src="docs/screenshots/chat.png" width="250" alt="A chat with a bot: its reply with a table, and the steps it took">
-  <img src="docs/screenshots/proposal.png" width="250" alt="The builder's new bot proposal card: engine, permissions, project, schedule, persona and responsibilities">
-</p>
+![Bot list, a chat with its reply and steps, and the Bot Builder proposal card on a phone](docs/screenshots/overview.png)
 
-<p align="center"><img src="docs/screenshots/desktop.png" width="780" alt="The web app on a desktop: bot list on the left, chat on the right"></p>
+![The web app on a desktop: bot list on the left, chat on the right](docs/screenshots/desktop.png)
 
 Chats are not tied to one model. The composer's model picker (provider rail, search, favorites, reasoning effort) can
 switch a running conversation between providers, for example from Claude to a ChatGPT subscription when Claude hits its
@@ -30,12 +26,9 @@ conversation, and the chat shows a context handoff notice; a reply can switch pr
   disabled as `region_restricted`. Disabled entries stay visible in the picker with their block reason and cannot run,
   fall back, or receive context until an approved route is configured.
 
-<p align="center">
-  <img src="docs/screenshots/handoff.png" width="250" alt="Phone chat with a 'Context handed off Opus → 6.2 Sol' notice and a pending handoff above the composer">
-  <img src="docs/screenshots/picker.png" width="520" alt="Desktop model picker: provider rail with Claude, ChatGPT and OpenCode, model list, and a Reasoning column">
-</p>
+![Phone chat with a 'Context handed off Opus → 6.2 Sol' notice and a pending handoff above the composer, beside the desktop model picker with its provider rail, model list and Reasoning column](docs/screenshots/handoff-picker.png)
 
-<p align="center"><sub>Demo data. The same web app runs on a phone (installable PWA with push notifications) and on a desktop.</sub></p>
+*Demo data. The same web app runs on a phone (installable PWA with push notifications) and on a desktop.*
 
 Using Claude this way is subject to Anthropic's usage policy for automated use; read
 <https://support.claude.com/en/articles/15036540> and make sure your setup complies. This README does not interpret it.
