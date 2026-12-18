@@ -390,6 +390,12 @@ export function picker(entries, initial = null, empty = 'Bot default', {
     if (tab === 'anthropic') return 'No models found';
     const title = vendorName(tab);
     const configured = allEntries.filter(p => p.vendor === tab);
+    if (configured.length && configured.every(p => p.status === 'region_restricted')) {
+      return `${title} models configured here are blocked by the Europe and US region policy.`;
+    }
+    if (configured.length && configured.every(p => p.status === 'tool_isolation_unavailable')) {
+      return `${title} is blocked until Bots can isolate it from the operator’s tools and files.`;
+    }
     if (!configured.length || configured.every(p => p.enabled === false)) return `${title} is not connected in Bots.`;
     if (configured.every(p => Array.isArray(p.presets) && p.presets.length && !p.presets.includes(preset))) {
       return `${title} is not available for this bot’s preset.`;

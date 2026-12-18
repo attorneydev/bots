@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadConfig } from '../lib/config.js';
+import { catalogView } from '../lib/providers/index.js';
 import {
   defaultProviderCatalog, loadProviderCatalog, validateSelection, resolveSelection,
   resolveFallbackSelection, publicCatalog, ProviderError,
@@ -106,4 +107,28 @@ test('disabled providers are rejected for new runs but preserved for history lab
   assert.deepEqual(publicCatalog(c).find(p => p.id === 'codex'), {
     id: 'codex', vendor: 'openai', driver: 'codex', quotaPoolId: 'openai-codex', enabled: false, models: ['gpt-5-codex'],
   });
+});
+
+test('configured provider blocks are visible without enabling their models', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'providers-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cfg = loadConfig({ BOTS_HOME: dir });
+  const go = {
+    vendor: 'opencode', driver: 'opencode', quotaPoolId: 'opencode-go',
+    enabled: false, models: ['opencode-go/deepseek-v4.1-flash'], blockedReason: 'region_restricted',
+  };
+  fs.writeFileSync(cfg.providersFile, JSON.stringify({
+    opencode: go,
+    codex: { vendor: 'openai', driver: 'codex', quotaPoolId: 'codex-chatgpt',
+      enabled: false, models: ['gpt-6.2-sol'], blockedReason: 'tool_isolation_unavailable' },
+    invalid: { ...go, enabled: true },
+  }));
+  const configured = loadProviderCatalog(cfg);
+  const view = catalogView(configured, cfg);
+  assert.equal(view.find(provider => provider.id === 'opencode').status, 'region_restricted');
+  assert.equal(view.find(provider => provider.id === 'codex').status, 'tool_isolation_unavailable');
+  assert.equal(configured.has('invalid'), false);
+  const selection = { providerId: 'opencode', model: go.models[0] };
+  assert.deepEqual(validateSelection(selection, configured, { allowDisabled: true }), selection);
+  assert.throws(() => validateSelection(selection, configured), e => e.code === 'provider_disabled');
 });

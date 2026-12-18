@@ -265,3 +265,5 @@ Example operator-owned `<BOTS_HOME>/_providers.json` entry for an EU broker with
 ```
 
 Set `launch.region` to `eu` or `us` to match the trusted broker. A missing socket or worker marks the provider unavailable. No provider key belongs in the bot definition or provider catalog. Global and China-hosted routes are excluded.
+
+For a disabled catalog entry, `blockedReason` can be `region_restricted` or `tool_isolation_unavailable`. The picker displays the reason when that vendor has no eligible models. Disabled entries cannot execute and do not participate in fallback.
