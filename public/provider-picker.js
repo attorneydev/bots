@@ -103,7 +103,21 @@ export function picker(entries, initial = null, empty = 'Bot default', {
   results.setAttribute('aria-label', 'Models');
   const noMatches = el('p', 'model-empty');
   noMatches.setAttribute('role', 'status');
-  main.append(searchWrap, results, noMatches);
+  const connectChatGPT = el('button', 'model-provider-connect', 'Continue with ChatGPT');
+  connectChatGPT.type = 'button';
+  connectChatGPT.hidden = true;
+  connectChatGPT.onclick = async () => {
+    if (!window.confirm('In ChatGPT Settings → Data controls, turn off “Improve the model for everyone”. Continue once it is off.')) return;
+    connectChatGPT.disabled = true;
+    try {
+      const { url } = await api('/chatgpt/connect', { modelImprovementOff: true });
+      window.location.assign(url);
+    } catch {
+      noMatches.textContent = 'Could not start ChatGPT sign-in. Try again.';
+      connectChatGPT.disabled = false;
+    }
+  };
+  main.append(searchWrap, results, noMatches, connectChatGPT);
   const effortColumn = el('div', 'model-effort');
   effortColumn.setAttribute('aria-label', 'Reasoning');
   effortColumn.hidden = !docked;
@@ -284,7 +298,8 @@ export function picker(entries, initial = null, empty = 'Bot default', {
     const value = currentValue();
     const provider = allEntries.find(p => p.id === value?.providerId);
     const vendor = value ? vendorOf(value) : null;
-    const show = !!value && (vendor === 'anthropic' || provider?.driver === 'claude');
+    const viewingSelection = tab === vendor || tab === 'favorites' || !!search.value.trim();
+    const show = !!value && viewingSelection && (vendor === 'anthropic' || provider?.driver === 'claude');
     effortColumn.hidden = !show;
     dialog.classList.toggle('model-dialog-effort-hidden', !show);
     if (!show) return;
@@ -390,11 +405,15 @@ export function picker(entries, initial = null, empty = 'Bot default', {
     if (tab === 'anthropic') return 'No models found';
     const title = vendorName(tab);
     const configured = allEntries.filter(p => p.vendor === tab);
+    if (tab === 'openai' && preset === 'draft' && !configured.length) {
+      return 'Connect your ChatGPT plan from a browser on the Bots host.';
+    }
     if (configured.length && configured.every(p => p.status === 'region_restricted')) {
       return `${title} models configured here are blocked by the Europe and US region policy.`;
     }
     if (configured.length && configured.every(p => p.status === 'tool_isolation_unavailable')) {
-      return `${title} is blocked until Bots can isolate it from the operator’s tools and files.`;
+      return preset === 'draft' ? 'Connect your ChatGPT plan from a browser on the Bots host.'
+        : 'ChatGPT is available for draft bots.';
     }
     if (!configured.length || configured.every(p => p.enabled === false)) return `${title} is not connected in Bots.`;
     if (configured.every(p => Array.isArray(p.presets) && p.presets.length && !p.presets.includes(preset))) {
@@ -436,6 +455,10 @@ export function picker(entries, initial = null, empty = 'Bot default', {
         rowFor({ providerId: cur.providerId, model: cur.model, vendor: vendorOf(cur), provider: fitted }, results, note, cur);
       }
     }
+    const codex = allEntries.find(p => p.id === 'codex');
+    connectChatGPT.hidden = searching || tab !== 'openai' || preset !== 'draft'
+      || (codex && codex.login !== 'chatgpt' && codex.status !== 'tool_isolation_unavailable');
+    connectChatGPT.textContent = codex?.login === 'chatgpt' ? 'Reconnect ChatGPT' : 'Continue with ChatGPT';
     if (!rows.length) {
       noMatches.textContent = emptyMessage(searching);
       noMatches.hidden = false;

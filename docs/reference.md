@@ -267,3 +267,9 @@ Example operator-owned `<BOTS_HOME>/_providers.json` entry for an EU broker with
 Set `launch.region` to `eu` or `us` to match the trusted broker. A missing socket or worker marks the provider unavailable. No provider key belongs in the bot definition or provider catalog. Global and China-hosted routes are excluded.
 
 For a disabled catalog entry, `blockedReason` can be `region_restricted` or `tool_isolation_unavailable`. The picker displays the reason when that vendor has no eligible models. Disabled entries cannot execute and do not participate in fallback.
+
+### ChatGPT plan
+
+On a draft bot, open the ChatGPT tab in the model picker and choose **Continue with ChatGPT** in a browser running on the Bots host. Turn off **Improve the model for everyone** in [ChatGPT Data controls](https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt) before authorizing Bots to use your plan. The opt-out is managed in the provider account. For Claude, turn off **Model Improvement** in the [Claude account’s privacy settings](https://claude.ai/settings/privacy).
+
+Bots uses the [ChatGPT plan Responses API](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) with response storage disabled. It keeps the authorization in a server-only credential record and discovers the models available for the connected account. The same listener on `127.0.0.1` receives the sign-in callback. ChatGPT runs use the tool-free draft broker and the portable conversation handoff. The OpenCode dispatch guard applies to OpenCode routes.

@@ -18,43 +18,49 @@ async function jsonBody(stream) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export function createBroker({ region, models, apiKey, request = fetch }) {
-  if (!Object.hasOwn(regions, region) || !models.length || !apiKey) throw new Error('invalid broker configuration');
-  const endpoint = `https://${regions[region]}/v1/chat/completions`;
-  const allowed = new Set(models);
-  const server = http.createServer({ requestTimeout }, async (req, res) => {
+export function createInferenceServer({ allows, complete, parallel = Infinity }) {
+  let active = 0;
+  return http.createServer({ requestTimeout }, async (req, res) => {
     const reply = (status, data, headers = {}) => res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(data));
     if (req.method !== 'POST' || req.url !== '/v1/chat/completions') return reply(404, { error: 'unknown route' });
     let body;
     try { body = await jsonBody(req); } catch { return reply(400, { error: 'invalid request' }); }
-    if (!allowed.has(body?.model) || !Array.isArray(body.messages) || body.messages.length !== 2 ||
+    if (!allows(body?.model) || !Array.isArray(body.messages) || body.messages.length !== 2 ||
       body.messages[0]?.role !== 'system' || body.messages[1]?.role !== 'user' ||
       body.messages.some(message => typeof message.content !== 'string')) return reply(400, { error: 'invalid request' });
+    if (active >= parallel) return reply(503, { error: 'inference broker busy' });
+    active++;
     const abort = new AbortController();
     const timeout = setTimeout(() => abort.abort(), requestTimeout);
     res.on('close', () => abort.abort());
     try {
-      const upstream = await request(endpoint, {
-        method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ model: body.model, messages: body.messages.map(({ role, content }) => ({ role, content })), store: false }),
-        redirect: 'error', signal: abort.signal,
-      });
-      if (!upstream.ok) {
-        const retry = upstream.status === 429 ? upstream.headers.get('retry-after') : null;
-        await upstream.body?.cancel();
-        const status = [401, 403, 429].includes(upstream.status) ? upstream.status : 502;
-        return reply(status, { error: 'upstream inference failed' }, retry ? { 'retry-after': retry } : {});
-      }
-      const result = await jsonBody(upstream.body);
-      const choice = result?.choices?.[0];
+      const { choice, status, retry } = await complete(body.model, body.messages.map(({ role, content }) => ({ role, content })), abort.signal);
+      if (status) return reply([401, 403, 429].includes(status) ? status : 502,
+        { error: 'upstream inference failed' }, retry ? { 'retry-after': retry } : {});
       if (typeof choice?.message?.content !== 'string' || !['stop', 'length'].includes(choice.finish_reason)) {
         return reply(502, { error: 'invalid inference response' });
       }
       reply(200, { choices: [{ finish_reason: choice.finish_reason, message: { role: 'assistant', content: choice.message.content } }] });
     } catch { if (!res.destroyed) reply(502, { error: 'upstream inference failed' }); }
-    finally { clearTimeout(timeout); }
+    finally { active--; clearTimeout(timeout); }
   });
-  return server;
+}
+
+export function createBroker({ region, models, apiKey, request = fetch }) {
+  if (!Object.hasOwn(regions, region) || !models.length || !apiKey) throw new Error('invalid broker configuration');
+  const allowed = new Set(models);
+  return createInferenceServer({ allows: model => allowed.has(model), async complete(model, messages, signal) {
+    const upstream = await request(`https://${regions[region]}/v1/chat/completions`, {
+      method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ model, messages, store: false }), redirect: 'error', signal,
+    });
+    if (!upstream.ok) {
+      const retry = upstream.status === 429 ? upstream.headers.get('retry-after') : null;
+      await upstream.body?.cancel();
+      return { status: upstream.status, retry };
+    }
+    return { choice: (await jsonBody(upstream.body))?.choices?.[0] };
+  } });
 }
 
 async function start() {
