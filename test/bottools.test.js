@@ -54,6 +54,24 @@ test('secret-ask: stores, pushes, lists names only, prunes once the secret exist
   assert.deepEqual((await t.c['secret-ask']('mybot', ['--list'], {})).secrets, ['daikin-token']);
 });
 
+test('secret-ask: decline removes only the current request', async () => {
+  const t = setup();
+  await t.ask('mybot', 'service-key', { label: 'First request' });
+  const list = async () => (await t.c['secret-ask']('mybot', ['--list'], {})).requests;
+  const first = (await list())[0];
+  await t.ask('mybot', 'another-key', { label: 'Keep this request' });
+  await t.ask('mybot', 'service-key', { label: 'Updated request' });
+  const decline = at => {
+    let response;
+    assert.equal(t.f.route({ method: 'POST', seg: ['bots', 'mybot', 'secret-requests', 'service-key', 'decline'],
+      body: { at }, send: code => { response = code; } }), true);
+    return response;
+  };
+  assert.equal(decline(first.at), 409);
+  assert.equal(decline((await list()).find(r => r.name === 'service-key').at), 200);
+  assert.deepEqual((await list()).map(r => r.name), ['another-key']);
+});
+
 test('secret-ask: limits and bad input', async () => {
   const t = setup();
   for (const [name, data] of [['Bad', { label: 'x' }], ['ok-name', {}], ['ok-name', { label: 'x'.repeat(81) }], ['ok-name', { label: 'a\nb' }], ['ok-name', { label: 'x', why: 'y'.repeat(301) }], ['ok-name', { label: 'x', why: 'a\x07' }]]) {

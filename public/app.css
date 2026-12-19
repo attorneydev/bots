@@ -126,6 +126,10 @@ h2 { font-size:12px; font-weight:600; color:var(--mut); margin:22px 0 8px; text-
 .card .row { align-items:center; }
 .row { display:flex; gap:8px; } .row > .body { flex:1; min-width:0; }
 .card .sub { white-space:normal; }
+.secret-request-form { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.secret-request-field { display:flex; align-items:center; gap:6px; flex:1 1 190px; min-width:0; }
+.secret-request-field input { flex:1; min-width:0; }
+.secret-request .err-text:empty { display:none; }
 .ask .row { align-items:flex-start; } .ask .name { white-space:normal; overflow-wrap:anywhere; }
 .cmdsum { margin:0; padding:10px 12px; background:var(--field); border:1px solid var(--line2); border-radius:12px; color:var(--mut); font:13px/1.5 ui-monospace, monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
 .card .ask-opts, .card .row > button { flex:none; }

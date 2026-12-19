@@ -461,16 +461,36 @@ async function loadChat() {
 
 // The bot asked for a secret by name: the value goes straight to the vault, the bot never sees it.
 function secretCard(bot, r) {
-  const card = el('div', 'card'), head = el('div', 'row'), inp = el('input'), save = el('button', 'pri', 'Save'), err = el('div', 'err-text');
-  const body = el('div', 'body'); body.append(el('div', 'name', r.label), ...(r.why ? [el('div', 'sub', r.why)] : []));
-  head.append(icon('key', 20), body);
+  const card = el('div', 'card secret-request'), head = el('div', 'row'), inp = el('input');
+  const save = el('button', 'pri', 'Save securely'), decline = el('button', 'mini', 'Decline');
+  const reveal = el('button', 'mini', 'Show'), err = el('div', 'err-text'), form = el('form', 'secret-request-form');
+  head.append(icon('key', 20), el('div', 'name body', r.label));
   inp.type = 'password'; inp.autocomplete = 'off'; inp.setAttribute('aria-label', r.label);
-  save.onclick = async () => {
-    save.disabled = true; err.textContent = '';
-    try { await api('/secrets', { scope: bot, name: r.name, value: inp.value }); card.replaceChildren(el('div', 'sub', 'Saved: ' + r.label)); }
-    catch (e) { err.textContent = e.message; save.disabled = false; }
+  inp.placeholder = 'Paste the secret'; inp.required = true; inp.spellcheck = false;
+  reveal.type = decline.type = 'button'; save.type = 'submit';
+  reveal.onclick = () => {
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    reveal.textContent = show ? 'Hide' : 'Show';
   };
-  card.append(head, inp, save, err);
+  const finish = async (action, message) => {
+    for (const control of form.elements) control.disabled = true;
+    inp.type = 'password'; reveal.textContent = 'Show'; err.textContent = '';
+    try { await action(); inp.value = ''; card.replaceChildren(el('div', 'sub', message)); }
+    catch (e) {
+      err.textContent = e.message;
+      for (const control of form.elements) control.disabled = false;
+    }
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    void finish(() => api('/secrets', { scope: bot, name: r.name, value: inp.value }), 'Saved to vault');
+  };
+  decline.onclick = () => finish(() => api(`/bots/${enc(bot)}/secret-requests/${enc(r.name)}/decline`, { at: r.at }), 'Request declined');
+  const field = el('div', 'secret-request-field'); field.append(inp, reveal);
+  err.setAttribute('role', 'status');
+  form.append(field, save, decline);
+  card.append(head, ...(r.why ? [el('div', 'sub', r.why)] : []), el('div', 'sub', 'Stored in this bot’s vault. The value stays out of chat.'), form, err);
   return card;
 }
 
@@ -565,7 +585,7 @@ function renderChat(d) {
   $('cstat').className = 'stat ' + (busy ? 'run' : 'mut');
   $('cstat').replaceChildren(...(busy ? [el('i', 'dot pulse'), 'running']
     : [d.bot.status === 'paused' ? 'paused' : 'idle' + (d.bot.nextRun ? ' · next: ' + when(d.bot.nextRun) : '')]));
-  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status]), (d.secretRequests ?? []).map(r => r.name), (d.commandRequests ?? []).map(r => [r.id, r.rev, r.sent]), d.granted ?? [], d.question && [d.question.id, d.question.question], stepView()]);
+  const sig = JSON.stringify([new Date().toDateString(), d.bot.name, d.runs.map(r => [r.id, r.status]), (d.secretRequests ?? []).map(r => [r.name, r.at]), (d.commandRequests ?? []).map(r => [r.id, r.rev, r.sent]), d.granted ?? [], d.question && [d.question.id, d.question.question], stepView()]);
   if (sig === lastSig) return;
   lastSig = sig;
   const box = $('msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;

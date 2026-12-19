@@ -94,6 +94,12 @@ are in [docs/prompts.md](docs/prompts.md).
 - **Bundled tools** (`opt/tools`, example manifests in `examples/commands.json`): Gmail over IMAP (list, search all mail
   incl. archive, full message with PDF attachment text, trash/archive/star/read), App Store Connect, GitHub issues, GCP
   alerts and Mixpanel.
+
+### Secure requests in chat
+
+When a bot asks for a credential, the chat shows what it needs and why. Paste the value into the masked field and choose
+**Save securely** to store it in that bot’s vault. **Decline** dismisses the request. The value stays out of the conversation
+and is available to approved secret-running commands until you remove it from the vault.
 - **Night queue**: `bots night <command>` runs heavy jobs between 01:00 and 06:00, one at a time.
 - **Bot Builder**: tap "+" to design a new bot in chat. It is not in the bot list; each new bot gets its own session, which
   Approve or Cancel ends.
