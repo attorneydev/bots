@@ -38,7 +38,21 @@ async function render(msg) {
   s.main.replaceChildren(box);
 }
 
-window.addEventListener('focus', () => {
-  if (document.getElementById('connectors')?.classList.contains('open')) render();
-});
+// Coming back from the provider (focus, app resumed, back navigation restored from cache): show the current status.
+const refresh = () => { if (document.getElementById('connectors')?.classList.contains('open')) render(); };
+window.addEventListener('focus', refresh);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+window.addEventListener('pageshow', e => { if (e.persisted) refresh(); });
+
+// The OAuth callback page sends the app to /#connectors=connected|failed: reopen this screen with the result.
+const RESULT = { connected: 'Connected.', failed: 'Not connected. Try again.' };
+function openFromHash() {
+  const m = /^#connectors(?:=(connected|failed))?$/.exec(location.hash);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search); // a repeated return must fire again
+  s.open();
+  render(RESULT[m[1]]);
+}
+window.addEventListener('hashchange', openFromHash);
+window.addEventListener('DOMContentLoaded', openFromHash);
 menu('Connectors', () => { s.open(); render(); });
