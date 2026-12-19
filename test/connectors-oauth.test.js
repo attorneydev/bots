@@ -572,6 +572,10 @@ test('oauth callback: bad state, provider error, issuer mismatch and config chan
   let r = await s.callback({ code: 'c0', state: 'unknown' });
   assert.equal(r.code, 400);
   assert.match(r.type, /text\/html/);
+  // a failure page still leads back into the app, after a pause so the message can be read
+  assert.ok(r.data.includes('<meta http-equiv="refresh" content="5;url=/#connectors=failed">'));
+  assert.ok(r.data.includes('<a href="/#connectors=failed">Back to Bots</a>'));
+  assert.ok(!r.data.includes('connectors=connected'));
   assert.equal(fs.existsSync(s.recordFile('mixpanel')), false);
 
   let st = await s.start();
@@ -719,7 +723,9 @@ test('oauth callback: exchanges with PKCE verifier, stores one 0600 record, leav
   const r = await s.callback({ code: 'the-code', state, iss: 'https://auth.example.com' });
   assert.equal(r.code, 200);
   assert.match(r.type, /text\/html/);
-  assert.ok(r.data.includes('Connected: mixpanel. You can close this tab.'));
+  assert.ok(r.data.includes('Connected: mixpanel.'));
+  assert.ok(r.data.includes('<meta http-equiv="refresh" content="0;url=/#connectors=connected">'));
+  assert.ok(r.data.includes('<a href="/#connectors=connected">'));
   assert.equal(tokenCalls.length, 1);
   const form = tokenCalls[0].body;
   assert.equal(form.get('grant_type'), 'authorization_code');
@@ -814,7 +820,8 @@ test('HTTP owner gate: connectors routes require configured Tailscale identity; 
     const cb = await request('GET', cbPath, base);
     assert.equal(cb.status, 200);
     assert.match(cb.headers['content-type'], /text\/html/);
-    assert.ok(cb.text.includes('Connected: mixpanel. You can close this tab.'));
+    assert.ok(cb.text.includes('Connected: mixpanel.'));
+    assert.ok(cb.text.includes('url=/#connectors=connected'));
     assert.equal(fs.statSync(s.recordFile('mixpanel')).mode & 0o777, 0o600);
   } finally {
     srv.closeAllConnections?.();
@@ -893,11 +900,21 @@ test('GET /api/connectors returns origin only, statuses, bots, and never token v
   }
 });
 
-test('PWA connectors UI: same-tab navigation, focus refresh, no window.open', () => {
+test('PWA connectors UI: same-tab navigation, refresh on return, reopens from the callback hash, no window.open', () => {
   const js = fs.readFileSync('public/connectors.js', 'utf8');
   assert.ok(!js.includes('window.open'));
   assert.ok(js.includes('window.location.assign'));
   assert.ok(js.includes('noopener noreferrer'));
   assert.ok(js.includes("addEventListener('focus'"));
+  assert.ok(js.includes("addEventListener('visibilitychange'"));
+  assert.ok(js.includes("addEventListener('pageshow'"));
+  // the UI opens on exactly the hashes the callback page returns to
+  const m = /\/(\^#connectors[^/]*)\/\.exec\(location\.hash\)/.exec(js);
+  assert.ok(m, 'connectors.js matches location.hash');
+  const re = new RegExp(m[1]);
+  for (const h of ['#connectors', '#connectors=connected', '#connectors=failed']) assert.ok(re.test(h), h);
+  for (const h of ['#connectors=evil', '#bot=x', '#connectorsx']) assert.ok(!re.test(h), h);
+  assert.ok(js.includes("addEventListener('hashchange', openFromHash)"));
+  assert.ok(js.includes("addEventListener('DOMContentLoaded', openFromHash)"));
   assert.ok(fs.readFileSync('public/index.html', 'utf8').includes('connectors.js'));
 });
